@@ -102,7 +102,7 @@ function dedupe(list) {
   return [...seen.values()].sort((a, b) => a.s - b.s);
 }
 /* ---------- built-in Personal calendar (stored in Supabase) ---------- */
-const PERSONAL = { id: 'personal', name: 'Personal', color: '#d9480f', builtin: true };
+const PERSONAL = { id: 'personal', name: 'Personal', color: '#2b8a3e', builtin: true };
 const allCals = () => [PERSONAL, ...S.cals];
 const hasCals = () => S.cals.length > 0 || S.pev.length > 0;
 const pevFromRow = r => ({ id: r.id, title: r.title, loc: r.location || '', notes: r.notes || '', allDay: !!r.all_day, date: r.start_date, start: r.start_time || '09:00', end: r.end_time || '10:00', days: r.repeat_days || null, until: r.repeat_until || null, skip: r.skip_dates || [] });
