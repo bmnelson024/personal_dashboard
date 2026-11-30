@@ -95,3 +95,6 @@ as $$
 $$;
 revoke all on function public.personal_feed(text) from public;
 grant execute on function public.personal_feed(text) to anon, authenticated;
+
+-- Dismissed missing-Unavailable warnings (added Nov 2026).
+alter table public.settings add column if not exists dismissed_gaps text[] not null default '{}';

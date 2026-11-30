@@ -49,6 +49,26 @@ const dayLevel = e => e.allDay || isLong(e);
 // Calendars Brian uses Unavailable blocks on. Remembered across loads so a quiet week doesn't drop one.
 const blockCals = new Set(JSON.parse(localStorage.getItem('db:blockCals') || '[]'));
 /* Returns Map(event -> [calendar ids missing an Unavailable]) for bookings that still need one. */
+// Meetings Brian has said don't need an Unavailable. Keyed by title and start time,
+// so a meeting that moves to a new time gets checked again.
+const gapKey = e => `${(e.title || '').trim().toLowerCase()}|${e.s}`;
+let dismissed = new Set(JSON.parse(localStorage.getItem('db:dismissedGaps') || '[]'));
+async function saveDismissed() {
+  const keep = [...dismissed].filter(k => +k.split('|').pop() > Date.now() - 864e5); // forget ones in the past
+  dismissed = new Set(keep);
+  try { localStorage.setItem('db:dismissedGaps', JSON.stringify(keep)); } catch {}
+  if (S.dismissCol === false || !S.session) return;
+  const { error } = await sb.from('settings').upsert({ user_id: S.session.user.id, dismissed_gaps: keep, updated_at: new Date().toISOString() });
+  if (error && /dismissed_gaps/i.test(error.message)) { S.dismissCol = false; banner('Dismissed warnings are saved on this device only until the one-time Supabase update is run.'); }
+}
+function setDismissed(e, on) {
+  on ? dismissed.add(gapKey(e)) : dismissed.delete(gapKey(e));
+  saveDismissed(); renderHeader(); renderAgenda(); renderCal();
+}
+function dismissGap(e) {
+  setDismissed(e, true);
+  toast(`Won't ask about an Unavailable for "${e.title}".`, () => setDismissed(e, false));
+}
 function findGaps(events) {
   let grew = false;
   for (const e of events) if (isBlocker(e)) for (const c of e.cals) if (!blockCals.has(c)) { blockCals.add(c); grew = true; }
@@ -63,7 +83,7 @@ function findGaps(events) {
   const covered = (c, s, e) => (cover[c] || []).some(([a, b]) => a <= s + 60000 && b >= e - 60000);
   const gaps = new Map(), now = Date.now();
   for (const e of events) {
-    if (e.personal || isBlocker(e) || isAway(e) || e.allDay || e.free || e.e <= now) continue;
+    if (e.personal || isBlocker(e) || isAway(e) || e.allDay || e.free || e.e <= now || dismissed.has(gapKey(e))) continue;
     // a calendar is checked only if it's shown and its 'Check for Unavailable blocks' switch is on
     const miss = [...blockCals].filter(c => !e.cals.includes(c) && S.cals.some(x => x.id === c && x.on !== false && x.needs !== false) && !covered(c, e.s, e.e));
     if (miss.length) gaps.set(e, miss);
@@ -192,7 +212,7 @@ function evRow(ev, now, miss) {
   const dots = ev.cals.map(id => `<span class="dot" style="--c:${esc(calById(id).color)}"></span>`).join('');
   const names = ev.cals.map(id => esc(calById(id).name)).join(' + ');
   const sub = [ev.allDay ? '' : `until ${esc(timeStr(ev.e))}`, ev.loc ? esc(ev.loc) : '', ev.free ? 'free' : ''].filter(Boolean).join(' · ');
-  return `<div class="ev ${cls}"><div class="t">${esc(t)}<small>${esc(ap)}</small></div><div><div class="ttl">${esc(ev.title)}</div><div class="sub"><span class="cals">${dots}</span>${names}${sub ? ' · ' + sub : ''}</div>${miss ? `<div class="gapw">No Unavailable on ${esc(calNames(miss))}</div>` : ''}</div>${joinUrl(ev) && ev.e > now ? `<a class="join${ev.s - now < 10 * 60000 ? ' soon' : ''}" href="${esc(joinUrl(ev))}" target="_blank" rel="noopener">Join</a>` : ''}</div>`;
+  return `<div class="ev ${cls}"><div class="t">${esc(t)}<small>${esc(ap)}</small></div><div><div class="ttl">${esc(ev.title)}</div><div class="sub"><span class="cals">${dots}</span>${names}${sub ? ' · ' + sub : ''}</div>${miss ? `<div class="gapw">No Unavailable on ${esc(calNames(miss))} <button type="button" class="lnk dis" data-dismiss="${esc(gapKey(ev))}">Dismiss</button></div>` : ''}</div>${joinUrl(ev) && ev.e > now ? `<a class="join${ev.s - now < 10 * 60000 ? ' soon' : ''}" href="${esc(joinUrl(ev))}" target="_blank" rel="noopener">Join</a>` : ''}</div>`;
 }
 function renderAgenda() {
   const el = $('agenda');
@@ -352,6 +372,8 @@ async function loadSettings() {
   ]);
   S.areas = st && Array.isArray(st.areas) && st.areas.length ? st.areas : DEFAULT_AREAS;
   S.feedToken = st ? st.feed_token || '' : ''; S.feedCol = !st || 'feed_token' in st;
+  S.dismissCol = !st || 'dismissed_gaps' in st;
+  if (st && Array.isArray(st.dismissed_gaps)) { for (const k of st.dismissed_gaps) dismissed.add(k); try { localStorage.setItem('db:dismissedGaps', JSON.stringify([...dismissed])); } catch {} }
   if (!error) { S.cals = cals.map(c => ({ id: c.id, name: c.name, url: c.url, color: c.color, on: c.enabled, needs: c.needs_blocks !== false })); S.needsCol = cals.length === 0 || 'needs_blocks' in cals[0]; }
   cache.set('areas', S.areas); cache.set('cals', S.cals.map(({ url, ...rest }) => rest));
 }
@@ -546,7 +568,7 @@ function showEvent(e) {
   $('evWhen').textContent = e.allDay ? (sameDay ? dstr(e.s) + ', all day' : `${dstr(e.s)} to ${dstr(e.e - 1)}, all day`) : sameDay ? `${dstr(e.s)}, ${timeStr(e.s)} to ${timeStr(e.e)}` : `${dstr(e.s)} ${timeStr(e.s)} to ${dstr(e.e)} ${timeStr(e.e)}`;
   $('evLoc').textContent = e.loc || ''; $('evLoc').hidden = !e.loc;
   const miss = CV.gaps && CV.gaps.get(e);
-  $('evWarn').textContent = miss ? `No Unavailable block on ${calNames(miss)} for this time.` : ''; $('evWarn').hidden = !miss;
+  $('evWarn').textContent = miss ? `No Unavailable block on ${calNames(miss)} for this time.` : ''; $('evWarn').hidden = !miss; $('evDismiss').hidden = !miss;
   $('evCal').textContent = e.cals.map(c => calById(c).name).join(' + ') + (e.status === 'OOF' ? ' · Out of office' : e.status === 'TENTATIVE' ? ' · Tentative' : e.free ? ' · shown as free' : '');
   const ju = joinUrl(e); $('evJoin').hidden = !ju; if (ju) $('evJoin').href = ju;
   $('evEdit').hidden = !e.personal; $('evSkip').hidden = !(e.personal && S.pev.find(v => v.id === e.pid)?.days);
@@ -804,6 +826,12 @@ $('restoreGo').addEventListener('click', async () => {
   await Promise.all([loadSettings(), loadTasks(), loadPersonal()]);
   rebuildEvents(); CV.store = {}; renderAll(); refreshCalendars(); $('setOv').classList.remove('open');
   toast('Backup restored.');
+});
+
+$('evDismiss').addEventListener('click', () => { const e = CV.cur; $('evOv').classList.remove('open'); if (e) dismissGap(e); });
+$('agenda').addEventListener('click', e => {
+  const b = e.target.closest('[data-dismiss]'); if (!b) return;
+  const ev = S.events.find(x => gapKey(x) === b.dataset.dismiss); if (ev) dismissGap(ev);
 });
 
 /* ---------- events ---------- */
