@@ -223,3 +223,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .inbox a:focus-visible{outline:2px solid var(--slate);outline-offset:2px}
 .inbox svg{width:15px;height:15px;flex:none}
 .crow select{min-height:44px}
+/* workday 8 am to 5 pm */
+.workband{position:absolute;left:0;right:0;background:color-mix(in srgb,var(--slate) 13%,transparent);pointer-events:none}
+.me.work{background:color-mix(in srgb,var(--slate) 11%,transparent)}
+.me.off .nm,.me.off .tm{color:var(--mute)}
+.me.off{font-style:italic}

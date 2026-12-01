@@ -434,6 +434,9 @@ function bindRows(container, arr, rerender) {
 /* ---------- calendar view ---------- */
 // Day and week grids show 6 am to 8 pm. Hour height stretches so the whole range fits the window.
 const GRID_START = 6, GRID_END = 20, GRID_HOURS = GRID_END - GRID_START;
+// Workday shown with a shaded background: 8 am to 5 pm.
+const WORK_START = 8, WORK_END = 17;
+const inWorkday = e => { if (dayLevel(e)) return false; const d = new Date(e.s), m = d.getHours() * 60 + d.getMinutes(); return m >= WORK_START * 60 && m < WORK_END * 60; };
 let HH = 48;
 let gridTop = 330; // measured distance from the top of the page to the grid, updated after each render
 const fitHourHeight = () => { HH = Math.floor(Math.min(72, Math.max(innerWidth < 700 ? 40 : 32, (innerHeight - gridTop - 32) / GRID_HOURS))); };
@@ -511,7 +514,8 @@ function renderTimeGrid(days) {
       return evBtn(`eb${h > 44 ? ' tall' : ''}${o.e <= now ? ' past' : ''}`, o, `<b>${esc(o.title)}</b>${h > 30 ? `${esc(timeStr(o.s))}${o.loc && h > 58 ? ' · ' + esc(o.loc) : ''}` : ''}`, `top:${top}px;height:${h}px;left:calc(${l}% + 2px);width:calc(${w}% - 4px)`);
     }).join('');
     const nowl = keyOf(d) === tk && now >= ws && now <= we ? `<div class="nowl" style="top:${(now - ws) / 36e5 * HH}px"></div>` : '';
-    return `<div class="dcol${keyOf(d) === tk ? ' td' : ''}" data-date="${keyOf(d)}" title="Click to add an event">${blocks}${nowl}</div>`;
+    const band = `<div class="workband" style="top:${(WORK_START - GRID_START) * HH}px;height:${(WORK_END - WORK_START) * HH}px"></div>`;
+    return `<div class="dcol${keyOf(d) === tk ? ' td' : ''}" data-date="${keyOf(d)}" title="Click to add an event">${band}${blocks}${nowl}</div>`;
   }).join('');
   return `<div class="tg" style="--days:${days.length};--hh:${HH}px;--hrs:${GRID_HOURS}"><div class="tg-head"><div></div>${head}</div><div class="tg-all"><div class="lab">All day</div>${all}</div><div class="tg-scroll" id="tgScroll"><div class="tg-grid"><div class="hours">${hours}</div>${cols}</div></div></div>`;
 }
@@ -523,7 +527,7 @@ function renderMonth() {
     if (!CV.weekends && (d.getDay() === 0 || d.getDay() === 6)) continue;
     const pos = cells.length, rc = `${pos % ncol === 0 ? ' c0' : ''}${pos < ncol ? ' r0' : ''}`;
     const day = evs.filter(x => x.s < e && x.e > s).sort((x, y) => (dayLevel(y) - dayLevel(x)) || x.s - y.s);
-    const shown = day.slice(0, 3).map(x => evBtn(`me${dayLevel(x) ? ' alld' : ''}`, x, `<span class="dot" style="--c:${esc(evColor(x))}"></span>${dayLevel(x) ? '' : `<span class="tm">${esc(timeStr(x.s).replace(':00', ''))}</span>`}<span class="nm">${esc(x.title)}</span>`)).join('');
+    const shown = day.slice(0, 3).map(x => evBtn(`me${dayLevel(x) ? ' alld' : inWorkday(x) ? ' work' : ' off'}`, x, `<span class="dot" style="--c:${esc(evColor(x))}"></span>${dayLevel(x) ? '' : `<span class="tm">${esc(timeStr(x.s).replace(':00', ''))}</span>`}<span class="nm">${esc(x.title)}</span>`)).join('');
     const more = day.length > 3 ? `<button type="button" class="more" data-day="${k}"><span class="ml">${day.length - 3} more</span><span class="ms">+${day.length - 3}</span></button>` : '';
     const due = openTasks().filter(t => t.due === k).length;
     cells.push(`<div class="mc${rc}${d.getMonth() !== m ? ' oth' : ''}${k === tk ? ' td' : ''}"><button type="button" class="dn" data-day="${k}" aria-label="${esc(d.toDateString())}">${d.getDate()}</button>${shown}${more}${due ? `<span class="mtd">${due} ${due === 1 ? 'to-do' : 'to-dos'}</span>` : ''}</div>`);
