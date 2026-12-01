@@ -98,3 +98,6 @@ grant execute on function public.personal_feed(text) to anon, authenticated;
 
 -- Dismissed missing-Unavailable warnings (added Nov 2026).
 alter table public.settings add column if not exists dismissed_gaps text[] not null default '{}';
+
+-- Inbox shortcut buttons (added Dec 2026).
+alter table public.settings add column if not exists inboxes jsonb not null default '[]'::jsonb;

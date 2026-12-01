@@ -301,7 +301,7 @@ function renderTodos() {
   if (wasOpen) el.querySelector('details.done').open = true;
   $('clearDone')?.addEventListener('click', ev => { ev.preventDefault(); clearDone(done); });
 }
-function renderAll() { renderHeader(); renderAgenda(); renderWeek(); renderChips(); renderTodos(); }
+function renderAll() { renderInboxes(); renderHeader(); renderAgenda(); renderWeek(); renderChips(); renderTodos(); }
 
 /* ---------- data: tasks ---------- */
 const fromRow = r => ({ id: r.id, title: r.title, area: r.area ?? '', due: r.due, pri: !!r.pri, notes: r.notes || '', repeat: r.repeat || '', done: !!r.done, doneAt: r.done_at ? Date.parse(r.done_at) : null, created: r.created_at ? Date.parse(r.created_at) : Date.now() });
@@ -373,6 +373,8 @@ async function loadSettings() {
   S.areas = st && Array.isArray(st.areas) && st.areas.length ? st.areas : DEFAULT_AREAS;
   S.feedToken = st ? st.feed_token || '' : ''; S.feedCol = !st || 'feed_token' in st;
   S.dismissCol = !st || 'dismissed_gaps' in st;
+  S.inboxCol = !st || 'inboxes' in st;
+  if (st && Array.isArray(st.inboxes) && st.inboxes.length) { S.inboxes = st.inboxes; cache.set('inboxes', S.inboxes); }
   if (st && Array.isArray(st.dismissed_gaps)) { for (const k of st.dismissed_gaps) dismissed.add(k); try { localStorage.setItem('db:dismissedGaps', JSON.stringify([...dismissed])); } catch {} }
   if (!error) { S.cals = cals.map(c => ({ id: c.id, name: c.name, url: c.url, color: c.color, on: c.enabled, needs: c.needs_blocks !== false })); S.needsCol = cals.length === 0 || 'needs_blocks' in cals[0]; }
   cache.set('areas', S.areas); cache.set('cals', S.cals.map(({ url, ...rest }) => rest));
@@ -411,11 +413,12 @@ function openEditor(id) {
 const closeEditor = () => { $('edOv').classList.remove('open'); editing = null; };
 let draftCals = [], draftAreas = [];
 async function openSettings(tab) {
+  draftInboxes = [];
   renderFeed();
   draftCals = S.cals.map(c => ({ ...c })); draftAreas = S.areas.map(a => ({ ...a }));
   showTab(tab || 'cal'); renderCalRows(); renderAreaRows(); $('setOv').classList.add('open');
 }
-function showTab(t) { $('tabCal').setAttribute('aria-pressed', t === 'cal'); $('tabArea').setAttribute('aria-pressed', t === 'area'); $('paneCal').hidden = t !== 'cal'; $('paneArea').hidden = t !== 'area'; }
+function showTab(t) { $('tabCal').setAttribute('aria-pressed', t === 'cal'); $('tabArea').setAttribute('aria-pressed', t === 'area'); $('tabInbox').setAttribute('aria-pressed', t === 'inbox'); $('paneCal').hidden = t !== 'cal'; $('paneArea').hidden = t !== 'area'; $('paneInbox').hidden = t !== 'inbox'; if (t === 'inbox') renderInboxRows(); }
 function renderCalRows() {
   $('needsNote').hidden = S.needsCol !== false;
   $('calRows').innerHTML = draftCals.map((c, i) => `<div class="crow" data-i="${i}"><input type="color" value="${esc(c.color)}" data-k="color" aria-label="Color"><div class="urls"><input type="text" value="${esc(c.name)}" data-k="name" placeholder="Name, e.g. White Oak" aria-label="Calendar name"><input type="url" value="${esc(c.url)}" data-k="url" placeholder="https://outlook.office365.com/owa/calendar/…/calendar.ics" aria-label="ICS link"><div class="st${S.calErr[c.id] ? ' err' : ''}">${S.calErr[c.id] ? esc(S.calErr[c.id]) : (c.url && S.cals.some(x => x.id === c.id) ? 'Saved' : '')}</div></div><div><label class="chkl"><input type="checkbox" data-k="on"${c.on !== false ? ' checked' : ''}> Show</label><label class="chkl" title="Turn off for calendars people can't book you on directly. Meetings on this calendar still need Unavailable blocks on the others."><input type="checkbox" data-k="needs"${c.needs !== false ? ' checked' : ''}${S.needsCol === false ? ' disabled' : ''}> Check for Unavailable</label><button class="btn warn" type="button" data-rm="${i}">Remove</button></div></div>`).join('') || '<p class="note">No calendars yet.</p>';
@@ -834,6 +837,41 @@ $('agenda').addEventListener('click', e => {
   const ev = S.events.find(x => gapKey(x) === b.dataset.dismiss); if (ev) dismissGap(ev);
 });
 
+/* ---------- inbox shortcuts ---------- */
+// One button per Outlook account. Until any are saved, they're suggested from the Outlook calendars.
+const inboxList = () => S.inboxes && S.inboxes.length ? S.inboxes : S.cals.map(c => ({ id: c.id, name: c.name, email: '', color: c.color, personal: isPersonal(c) }));
+const validEmail = v => /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(v || '');
+function inboxUrl(b) {
+  const base = b.personal ? 'https://outlook.live.com/mail/0/' : 'https://outlook.office.com/mail/';
+  return validEmail(b.email) ? `${base}?login_hint=${encodeURIComponent(b.email)}` : base;
+}
+const MAIL_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3" width="13" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 4l6 5 6-5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+function renderInboxes() {
+  $('inboxRow').innerHTML = inboxList().map(b => `<a href="${esc(inboxUrl(b))}" target="_blank" rel="noopener" title="${esc(b.email ? 'Open ' + b.email : 'Open ' + b.name + ' in Outlook')}" style="--c:${esc(b.color)}"><span class="dot"></span>${MAIL_ICON}${esc(b.name)}</a>`).join('');
+}
+let draftInboxes = [];
+function renderInboxRows() {
+  if (!draftInboxes.length) draftInboxes = inboxList().map(b => ({ ...b }));
+  $('inboxRows').innerHTML = draftInboxes.map((b, i) => `<div class="crow" data-i="${i}"><input type="color" value="${esc(b.color)}" data-k="color" aria-label="Color"><div class="urls"><input type="text" value="${esc(b.name)}" data-k="name" placeholder="Name, e.g. White Oak" aria-label="Inbox name"><input type="email" value="${esc(b.email)}" data-k="email" placeholder="you@company.com" aria-label="Email address"><select data-k="personal" aria-label="Account type"><option value="">Work or school (Microsoft 365)</option><option value="1"${b.personal ? ' selected' : ''}>Personal (Outlook.com or Hotmail)</option></select></div><button class="btn warn" type="button" data-rm="${i}">Remove</button></div>`).join('') || '<p class="note">No inboxes yet.</p>';
+  $('inboxNote').textContent = S.inboxCol === false ? 'Saved on this device only until the one-time Supabase update is run.' : '';
+}
+$('inboxRows').addEventListener('input', e => { const row = e.target.closest('.crow'); const k = e.target.dataset.k; if (!row || !k) return; draftInboxes[+row.dataset.i][k] = k === 'personal' ? e.target.value === '1' : e.target.value; });
+$('inboxRows').addEventListener('change', e => { const row = e.target.closest('.crow'); if (row && e.target.dataset.k === 'personal') draftInboxes[+row.dataset.i].personal = e.target.value === '1'; });
+$('inboxRows').addEventListener('click', e => { const i = e.target.dataset.rm; if (i === undefined) return; draftInboxes.splice(+i, 1); renderInboxRows(); });
+$('inboxAdd').addEventListener('click', () => { draftInboxes.push({ id: crypto.randomUUID(), name: '', email: '', color: CAL_COLORS[draftInboxes.length % CAL_COLORS.length], personal: false }); renderInboxRows(); });
+$('inboxSave').addEventListener('click', async () => {
+  const bad = draftInboxes.find(b => b.email && !validEmail(b.email));
+  if (bad) { $('inboxNote').textContent = `"${bad.email}" doesn't look like an email address.`; return; }
+  const list = draftInboxes.filter(b => b.name.trim()).map(b => ({ id: b.id, name: b.name.trim(), email: (b.email || '').trim(), color: b.color, personal: !!b.personal }));
+  S.inboxes = list; cache.set('inboxes', list); renderInboxes();
+  if (S.inboxCol !== false) {
+    const { error } = await sb.from('settings').upsert({ user_id: S.session.user.id, inboxes: list, updated_at: new Date().toISOString() });
+    if (error && /inboxes/i.test(error.message)) { S.inboxCol = false; renderInboxRows(); return; }
+    if (error) { $('inboxNote').textContent = 'Could not save: ' + error.message; return; }
+  }
+  $('inboxNote').textContent = 'Saved.';
+});
+
 /* ---------- events ---------- */
 $('addForm').addEventListener('submit', e => {
   e.preventDefault(); const raw = $('q').value; if (!raw.trim()) return;
@@ -905,6 +943,7 @@ $('openSettings').addEventListener('click', () => openSettings('cal'));
 $('setClose').addEventListener('click', () => $('setOv').classList.remove('open'));
 $('tabCal').addEventListener('click', () => showTab('cal'));
 $('tabArea').addEventListener('click', () => showTab('area'));
+$('tabInbox').addEventListener('click', () => showTab('inbox'));
 bindRows($('calRows'), () => draftCals, renderCalRows);
 bindRows($('areaRows'), () => draftAreas, renderAreaRows);
 $('calAdd').addEventListener('click', () => { draftCals.push({ id: crypto.randomUUID(), name: '', url: '', color: CAL_COLORS[draftCals.length % CAL_COLORS.length], on: true }); renderCalRows(); });
@@ -955,6 +994,7 @@ async function start(session) {
   if (started) return; started = true;
   S.tasks = cache.get('tasks') || []; if (S.tasks.length) S.tasksState = 'cached';
   S.areas = cache.get('areas') || DEFAULT_AREAS;
+  S.inboxes = cache.get('inboxes') || null;
   S.sel = new Set(cache.get('todoFilter') || []);
   S.cals = cache.get('cals') || [];
   S.pev = cache.get('pev') || [];

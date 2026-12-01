@@ -216,3 +216,10 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .restore{background:var(--panel);border-radius:6px;padding:10px 14px;margin-top:12px;font-size:14px}
 .restore p{margin:0 0 6px}
 .gapw .dis{font-size:13px;color:var(--mute);margin-left:6px;min-height:0}
+.inbox{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.inbox:empty{display:none}
+.inbox a{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--rule);border-radius:17px;font-size:14px;font-weight:500;color:var(--ink);text-decoration:none;white-space:nowrap}
+.inbox a:hover{border-color:var(--ink)}
+.inbox a:focus-visible{outline:2px solid var(--slate);outline-offset:2px}
+.inbox svg{width:15px;height:15px;flex:none}
+.crow select{min-height:44px}

@@ -34,6 +34,7 @@
     <div>
       <h1 id="today">Today</h1>
       <p class="sum" id="sum">Loading your day…</p>
+      <nav class="inbox" id="inboxRow" aria-label="Open an inbox"></nav>
     </div>
     <div class="tools">
       <div class="seg" role="tablist" aria-label="View"><button class="chip" type="button" id="navDash" aria-pressed="true">Dashboard</button><button class="chip" type="button" id="navCal" aria-pressed="false">Calendar</button></div>
@@ -107,7 +108,7 @@
 <div class="ov" id="setOv" role="dialog" aria-modal="true" aria-labelledby="setH">
   <div class="dlg">
     <h2 id="setH">Settings</h2>
-    <div class="tabs"><button class="chip" type="button" id="tabCal" aria-pressed="true">Calendars</button><button class="chip" type="button" id="tabArea" aria-pressed="false">Businesses</button></div>
+    <div class="tabs"><button class="chip" type="button" id="tabCal" aria-pressed="true">Calendars</button><button class="chip" type="button" id="tabArea" aria-pressed="false">Businesses</button><button class="chip" type="button" id="tabInbox" aria-pressed="false">Inboxes</button></div>
     <div id="paneCal">
       <div class="help"><b>Getting an Outlook calendar link.</b> Repeat for each Microsoft login (White Oak, N6, the consulting firm, personal):
         <ol><li>Open Outlook on the web and go to Settings, then Calendar, then Shared calendars.</li>
@@ -131,6 +132,12 @@
           <li><b>Skylight:</b> in the Skylight app, add a calendar by URL.</li></ol>
           Those apps check for changes on their own schedule, usually within a few hours.</div>
       </div>
+    </div>
+    <div id="paneInbox" hidden>
+      <p class="note">Buttons under the date open each account's inbox in Outlook on the web. Adding the email address makes the button sign in to that account, so White Oak, N6 and LVC don't open as each other.</p>
+      <div id="inboxRows"></div>
+      <div class="acts"><button class="btn" type="button" id="inboxAdd">Add inbox</button><span class="sp"></span><button class="btn pri" type="button" id="inboxSave">Save</button></div>
+      <p class="note" id="inboxNote"></p>
     </div>
     <div id="paneArea" hidden>
       <p class="note">Each to-do belongs to one of these. Removing one moves its to-dos to Unfiled.</p>

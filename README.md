@@ -10,6 +10,7 @@ Brian's personal dashboard: to-dos for every business plus personal, all of his 
 - **Personal calendar:** stored in Day Book, with weekly repeats, skip one date, and a private subscribe link for your phone, Outlook, Google or the Skylight.
 - **To-dos:** repeating to-dos (daily to yearly), high priority, notes, undo, and Block time to put a to-do on the calendar.
 - **New events for Outlook calendars:** fill in the event in Day Book and it opens in the right Outlook account to save.
+- **Inbox shortcuts:** one button per Outlook account under the date; with the email address set in Settings > Inboxes, each opens that account's inbox (via Microsoft's login_hint).
 - **Backup:** Settings > Download backup saves everything as a JSON file; Restore from backup adds back anything missing and returns changed items to how they were (it never deletes).
 
 ## How it's built
