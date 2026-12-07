@@ -442,7 +442,7 @@ const inWorkday = e => { if (dayLevel(e)) return false; const d = new Date(e.s),
 let HH = 48;
 let gridTop = 330; // measured distance from the top of the page to the grid, updated after each render
 const fitHourHeight = () => { HH = Math.floor(Math.min(72, Math.max(innerWidth < 700 ? 40 : 32, (innerHeight - gridTop - 32) / GRID_HOURS))); };
-const CV = { view: innerWidth < 700 ? 'day' : 'week', date: todayD(), weekends: cache.get('weekends') === true, hidden: new Set(cache.get('hiddenCals') || []), store: {}, list: [], loading: false };
+const CV = { view: innerWidth < 700 ? 'day' : 'week', date: todayD(), weekends: cache.get('weekends') === true, showBlocks: cache.get('showBlocks') !== false, hidden: new Set(cache.get('hiddenCals') || []), store: {}, list: [], loading: false };
 function cvRange() {
   const d = CV.date;
   if (CV.view === 'day') return [d, addDays(d, 1)];
@@ -472,7 +472,7 @@ async function cvLoad(force) {
 }
 function cvEvents() {
   const [a, b] = cvRange(), hit = cvHit();
-  return [...(hit ? inView(hit.events) : []), ...expandPersonal(a, b)].sort((x, y) => x.s - y.s).filter(e => e.cals.some(c => !CV.hidden.has(c)));
+  return [...(hit ? inView(hit.events) : []), ...expandPersonal(a, b)].sort((x, y) => x.s - y.s).filter(e => e.cals.some(c => !CV.hidden.has(c)) && (CV.showBlocks || !isBlocker(e)));
 }
 const evColor = e => calById(e.cals.find(c => !CV.hidden.has(c)) || e.cal).color;
 function evBtn(cls, e, inner, style) {
@@ -544,6 +544,7 @@ function renderCal() {
   $('cTitle').textContent = cvTitle();
   for (const b of $('cViews').querySelectorAll('[data-v]')) b.setAttribute('aria-pressed', b.dataset.v === CV.view);
   $('cWeekends').setAttribute('aria-pressed', CV.weekends);
+  $('cBlocks').setAttribute('aria-pressed', CV.showBlocks);
   $('cLegend').innerHTML = allCals().filter(c => !c.builtin || S.pev.length).map(c => `<button class="chip${CV.hidden.has(c.id) ? ' off' : ''}" type="button" data-cal="${esc(c.id)}" aria-pressed="${!CV.hidden.has(c.id)}"><span class="dot" style="--c:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('');
   const [a, b] = cvRange(), hit = cvHit();
   const errs = hit ? Object.keys(hit.errors || {}).length : 0;
@@ -935,6 +936,7 @@ let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setT
 $('cPrev').addEventListener('click', () => cvStep(-1));
 $('cNext').addEventListener('click', () => cvStep(1));
 $('cToday').addEventListener('click', () => cvGo(null, todayD()));
+$('cBlocks').addEventListener('click', () => { CV.showBlocks = !CV.showBlocks; cache.set('showBlocks', CV.showBlocks); CV.keepScroll = true; renderCal(); });
 $('cWeekends').addEventListener('click', () => { CV.weekends = !CV.weekends; cache.set('weekends', CV.weekends); cvGo(); renderWeek(); });
 $('cViews').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) cvGo(b.dataset.v); });
 $('cLegend').addEventListener('click', e => {
