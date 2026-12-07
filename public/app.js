@@ -46,8 +46,6 @@ const isBlocker = e => /^\s*unavailable\b/i.test(e.title || '');
 const isLong = e => !e.allDay && e.e - e.s >= 10 * 36e5;
 const isAway = e => e.status === 'OOF' || isLong(e) || /^\s*(out of (the )?office|ooo|pto|vacation|holiday)\b/i.test(e.title || '');
 const dayLevel = e => e.allDay || isLong(e);
-// Calendars Brian uses Unavailable blocks on. Remembered across loads so a quiet week doesn't drop one.
-const blockCals = new Set(JSON.parse(localStorage.getItem('db:blockCals') || '[]'));
 /* Returns Map(event -> [calendar ids missing an Unavailable]) for bookings that still need one. */
 // Meetings Brian has said don't need an Unavailable. Keyed by title and start time,
 // so a meeting that moves to a new time gets checked again.
@@ -70,9 +68,6 @@ function dismissGap(e) {
   toast(`Won't ask about an Unavailable for "${e.title}".`, () => setDismissed(e, false));
 }
 function findGaps(events) {
-  let grew = false;
-  for (const e of events) if (isBlocker(e)) for (const c of e.cals) if (!blockCals.has(c)) { blockCals.add(c); grew = true; }
-  if (grew) { try { localStorage.setItem('db:blockCals', JSON.stringify([...blockCals])); } catch {} }
   // A calendar "covers" a booking when it shows Brian busy for the whole booking, by any mix of
   // events: Unavailable holds, other meetings, out of office, all-day busy blocks. Only Free items don't count.
   const cover = {};
@@ -86,8 +81,8 @@ function findGaps(events) {
   const gaps = new Map(), now = Date.now();
   for (const e of events) {
     if (e.personal || isBlocker(e) || isAway(e) || e.allDay || e.free || e.e <= now || dismissed.has(gapKey(e))) continue;
-    // a calendar is checked only if it's shown and its 'Check for Unavailable blocks' switch is on
-    const miss = [...blockCals].filter(c => !e.cals.includes(c) && S.cals.some(x => x.id === c && x.on !== false && x.needs !== false) && !covered(c, e.s, e.e));
+    // every shown calendar with 'Check for Unavailable' on must show Brian busy for this booking
+    const miss = S.cals.filter(x => x.on !== false && x.needs !== false && !e.cals.includes(x.id) && !covered(x.id, e.s, e.e)).map(x => x.id);
     if (miss.length) gaps.set(e, miss);
   }
   return gaps;
