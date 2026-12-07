@@ -101,3 +101,6 @@ alter table public.settings add column if not exists dismissed_gaps text[] not n
 
 -- Inbox shortcut buttons (added Dec 2026).
 alter table public.settings add column if not exists inboxes jsonb not null default '[]'::jsonb;
+
+-- Small app preferences such as the Personal calendar color (added Dec 2026).
+alter table public.settings add column if not exists prefs jsonb not null default '{}'::jsonb;

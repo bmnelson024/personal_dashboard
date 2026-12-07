@@ -73,9 +73,11 @@ function findGaps(events) {
   let grew = false;
   for (const e of events) if (isBlocker(e)) for (const c of e.cals) if (!blockCals.has(c)) { blockCals.add(c); grew = true; }
   if (grew) { try { localStorage.setItem('db:blockCals', JSON.stringify([...blockCals])); } catch {} }
+  // A calendar "covers" a booking when it shows Brian busy for the whole booking, by any mix of
+  // events: Unavailable holds, other meetings, out of office, all-day busy blocks. Only Free items don't count.
   const cover = {};
-  for (const e of events) if (isBlocker(e) && !e.allDay) for (const c of e.cals) (cover[c] = cover[c] || []).push([e.s, e.e]);
-  for (const c in cover) { // merge back-to-back blocks so two half-hour holds cover an hour meeting
+  for (const e of events) if (!e.free && !e.personal) for (const c of e.cals) (cover[c] = cover[c] || []).push([e.s, e.e]);
+  for (const c in cover) { // merge overlapping and back-to-back busy time, e.g. two half-hour holds cover an hour meeting
     const l = cover[c].sort((x, y) => x[0] - y[0]), m = [];
     for (const r of l) { const t = m[m.length - 1]; if (t && r[0] <= t[1] + 60000) t[1] = Math.max(t[1], r[1]); else m.push([...r]); }
     cover[c] = m;
@@ -102,7 +104,7 @@ function dedupe(list) {
   return [...seen.values()].sort((a, b) => a.s - b.s);
 }
 /* ---------- built-in Personal calendar (stored in Supabase) ---------- */
-const PERSONAL = { id: 'personal', name: 'Personal', color: '#2b8a3e', builtin: true };
+const PERSONAL = { id: 'personal', name: 'Personal', color: '#e8590c', builtin: true }; // color can be changed in Settings > Calendars
 const allCals = () => [PERSONAL, ...S.cals];
 const hasCals = () => S.cals.length > 0 || S.pev.length > 0;
 const pevFromRow = r => ({ id: r.id, title: r.title, loc: r.location || '', notes: r.notes || '', allDay: !!r.all_day, date: r.start_date, start: r.start_time || '09:00', end: r.end_time || '10:00', days: r.repeat_days || null, until: r.repeat_until || null, skip: r.skip_dates || [] });
@@ -374,6 +376,10 @@ async function loadSettings() {
   S.feedToken = st ? st.feed_token || '' : ''; S.feedCol = !st || 'feed_token' in st;
   S.dismissCol = !st || 'dismissed_gaps' in st;
   S.inboxCol = !st || 'inboxes' in st;
+  S.prefsCol = !st || 'prefs' in st;
+  S.prefs = st && st.prefs && typeof st.prefs === 'object' ? st.prefs : (cache.get('prefs') || {});
+  if (/^#[0-9a-f]{6}$/i.test(S.prefs.personalColor || '')) PERSONAL.color = S.prefs.personalColor;
+  cache.set('prefs', S.prefs);
   if (st && Array.isArray(st.inboxes) && st.inboxes.length) { S.inboxes = st.inboxes; cache.set('inboxes', S.inboxes); }
   if (st && Array.isArray(st.dismissed_gaps)) { for (const k of st.dismissed_gaps) dismissed.add(k); try { localStorage.setItem('db:dismissedGaps', JSON.stringify([...dismissed])); } catch {} }
   if (!error) { S.cals = cals.map(c => ({ id: c.id, name: c.name, url: c.url, color: c.color, on: c.enabled, needs: c.needs_blocks !== false })); S.needsCol = cals.length === 0 || 'needs_blocks' in cals[0]; }
@@ -420,6 +426,7 @@ async function openSettings(tab) {
 }
 function showTab(t) { $('tabCal').setAttribute('aria-pressed', t === 'cal'); $('tabArea').setAttribute('aria-pressed', t === 'area'); $('tabInbox').setAttribute('aria-pressed', t === 'inbox'); $('paneCal').hidden = t !== 'cal'; $('paneArea').hidden = t !== 'area'; $('paneInbox').hidden = t !== 'inbox'; if (t === 'inbox') renderInboxRows(); }
 function renderCalRows() {
+  $('pColor').value = PERSONAL.color;
   $('needsNote').hidden = S.needsCol !== false;
   $('calRows').innerHTML = draftCals.map((c, i) => `<div class="crow" data-i="${i}"><input type="color" value="${esc(c.color)}" data-k="color" aria-label="Color"><div class="urls"><input type="text" value="${esc(c.name)}" data-k="name" placeholder="Name, e.g. White Oak" aria-label="Calendar name"><input type="url" value="${esc(c.url)}" data-k="url" placeholder="https://outlook.office365.com/owa/calendar/…/calendar.ics" aria-label="ICS link"><div class="st${S.calErr[c.id] ? ' err' : ''}">${S.calErr[c.id] ? esc(S.calErr[c.id]) : (c.url && S.cals.some(x => x.id === c.id) ? 'Saved' : '')}</div></div><div><label class="chkl"><input type="checkbox" data-k="on"${c.on !== false ? ' checked' : ''}> Show</label><label class="chkl" title="Turn off for calendars people can't book you on directly. Meetings on this calendar still need Unavailable blocks on the others."><input type="checkbox" data-k="needs"${c.needs !== false ? ' checked' : ''}${S.needsCol === false ? ' disabled' : ''}> Check for Unavailable</label><button class="btn warn" type="button" data-rm="${i}">Remove</button></div></div>`).join('') || '<p class="note">No calendars yet.</p>';
 }
@@ -876,6 +883,16 @@ $('inboxSave').addEventListener('click', async () => {
   $('inboxNote').textContent = 'Saved.';
 });
 
+$('pColor').addEventListener('change', async () => {
+  const v = $('pColor').value; if (!/^#[0-9a-f]{6}$/i.test(v)) return;
+  PERSONAL.color = v; S.prefs = { ...(S.prefs || {}), personalColor: v }; cache.set('prefs', S.prefs);
+  rebuildEvents(); renderAll(); renderCal();
+  if (S.prefsCol === false || !S.session) { $('pColorNote').textContent = 'Saved on this device. Run the one-time Supabase update to keep it on every device.'; return; }
+  const { error } = await sb.from('settings').upsert({ user_id: S.session.user.id, prefs: S.prefs, updated_at: new Date().toISOString() });
+  if (error && /prefs/i.test(error.message)) { S.prefsCol = false; $('pColorNote').textContent = 'Saved on this device. Run the one-time Supabase update to keep it on every device.'; return; }
+  $('pColorNote').textContent = error ? 'Could not save: ' + error.message : 'Saved.';
+});
+
 /* ---------- events ---------- */
 $('addForm').addEventListener('submit', e => {
   e.preventDefault(); const raw = $('q').value; if (!raw.trim()) return;
@@ -999,6 +1016,7 @@ async function start(session) {
   S.tasks = cache.get('tasks') || []; if (S.tasks.length) S.tasksState = 'cached';
   S.areas = cache.get('areas') || DEFAULT_AREAS;
   S.inboxes = cache.get('inboxes') || null;
+  { const pc = (cache.get('prefs') || {}).personalColor; if (/^#[0-9a-f]{6}$/i.test(pc || '')) PERSONAL.color = pc; }
   S.sel = new Set(cache.get('todoFilter') || []);
   S.cals = cache.get('cals') || [];
   S.pev = cache.get('pev') || [];
