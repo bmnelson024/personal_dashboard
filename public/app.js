@@ -434,14 +434,15 @@ function bindRows(container, arr, rerender) {
 }
 
 /* ---------- calendar view ---------- */
-// Day and week grids show 6 am to 8 pm. Hour height stretches so the whole range fits the window.
-const GRID_START = 6, GRID_END = 20, GRID_HOURS = GRID_END - GRID_START;
+// Day and week grids show 8 am to 8 pm. Rows are at least 64px an hour (56 on phones) so lengths are easy to compare;
+// on a tall window they stretch to fill it, otherwise the grid scrolls.
+const GRID_START = 8, GRID_END = 20, GRID_HOURS = GRID_END - GRID_START;
 // Workday shown with a shaded background: 8 am to 5 pm.
 const WORK_START = 8, WORK_END = 17;
 const inWorkday = e => { if (dayLevel(e)) return false; const d = new Date(e.s), m = d.getHours() * 60 + d.getMinutes(); return m >= WORK_START * 60 && m < WORK_END * 60; };
 let HH = 48;
 let gridTop = 330; // measured distance from the top of the page to the grid, updated after each render
-const fitHourHeight = () => { HH = Math.floor(Math.min(72, Math.max(innerWidth < 700 ? 40 : 32, (innerHeight - gridTop - 32) / GRID_HOURS))); };
+const fitHourHeight = () => { HH = Math.floor(Math.min(96, Math.max(innerWidth < 700 ? 56 : 64, (innerHeight - gridTop - 32) / GRID_HOURS))); };
 const CV = { view: innerWidth < 700 ? 'day' : 'week', date: todayD(), weekends: cache.get('weekends') === true, showBlocks: cache.get('showBlocks') !== false, hidden: new Set(cache.get('hiddenCals') || []), store: {}, list: [], loading: false };
 function cvRange() {
   const d = CV.date;
@@ -560,7 +561,7 @@ function renderCal() {
     const top = Math.round(sc.getBoundingClientRect().top + scrollY);
     if (Math.abs(top - gridTop) > 4) { gridTop = top; $('cBody').innerHTML = renderTimeGrid(Array.from({ length: n }, (_, i) => addDays(a, i))); sc = $('tgScroll'); }
     if (prevScroll != null && CV.keepScroll) sc.scrollTop = prevScroll;
-    else { const inRange = Date.now() >= a.getTime() && Date.now() < b.getTime(); const h = inRange ? new Date().getHours() - 1.5 - GRID_START : 1; sc.scrollTop = Math.max(0, h) * HH; }
+    else { const inRange = Date.now() >= a.getTime() && Date.now() < b.getTime(); const h = inRange ? new Date().getHours() - 1.5 - GRID_START : 0; sc.scrollTop = Math.max(0, h) * HH; }
     CV.keepScroll = true;
   }
   renderHours();
