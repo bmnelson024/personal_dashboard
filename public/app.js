@@ -44,7 +44,12 @@ const timeStr = ms => timeParts(ms).join(' ');
 const isBlocker = e => /^\s*unavailable\b/i.test(e.title || '');
 // Out-of-office and whole-day holds aren't meetings: Outlook "Show as: Out of office", or a block of 10+ hours.
 const isLong = e => !e.allDay && e.e - e.s >= 10 * 36e5;
-const isAway = e => e.status === 'OOF' || isLong(e) || /^\s*(out of (the )?office|ooo|pto|vacation|holiday)\b/i.test(e.title || '');
+const isAway = e => e.status === 'OOF' || isLong(e) || /^\s*(out of (the )?office|ooo|pto|vacation|holiday|day off)\b/i.test(e.title || '');
+// A day off: one event covers the whole workday (9 am to 4 pm) and is out of office, a time-off title, or an Unavailable hold.
+function isDayOff(d, events) {
+  const a = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9).getTime(), b = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 16).getTime();
+  return events.some(e => !e.free && !e.personal && e.s <= a && e.e >= b && (e.allDay || e.e - e.s >= 7 * 36e5) && (e.status === 'OOF' || isBlocker(e) || /^\s*(out of (the )?office|ooo|pto|vacation|holiday|day off)\b/i.test(e.title || '')));
+}
 const dayLevel = e => e.allDay || isLong(e);
 /* Returns Map(event -> [calendar ids missing an Unavailable]) for bookings that still need one. */
 // Meetings Brian has said don't need an Unavailable. Keyed by title and start time,
@@ -250,7 +255,8 @@ function renderWeek() {
     if (evs.length > 6) items.push(`<li class="note">${evs.length - 6} more</li>`);
     if (due) items.push(`<li class="due">${due} ${due === 1 ? 'to-do' : 'to-dos'} due</li>`);
     if (!items.length) items.push(`<li class="note">${hasCals() ? 'Open' : 'No to-dos due'}</li>`);
-    rows.push(`<div class="day"><div class="dl">${WD[d.getDay()]}<span>${d.getDate()}</span></div><ul>${items.join('')}</ul></div>`);
+    const off = isDayOff(d, S.events);
+    rows.push(`<div class="day${off ? ' off' : ''}"><div class="dl">${WD[d.getDay()]}<span>${d.getDate()}</span>${off ? '<em class="offtag">Off</em>' : ''}</div><ul>${items.join('')}</ul></div>`);
   }
   $('week').innerHTML = rows.join('');
 }
@@ -475,6 +481,7 @@ function cvEvents() {
   const [a, b] = cvRange(), hit = cvHit();
   return [...(hit ? inView(hit.events) : []), ...expandPersonal(a, b)].sort((x, y) => x.s - y.s).filter(e => e.cals.some(c => !CV.hidden.has(c)) && (CV.showBlocks || !isBlocker(e)));
 }
+function cvOffEvents() { const hit = cvHit(); return (hit ? hit.events : []).filter(e => e.cals.some(c => !CV.hidden.has(c))); }
 const evColor = e => calById(e.cals.find(c => !CV.hidden.has(c)) || e.cal).color;
 function evBtn(cls, e, inner, style) {
   CV.list.push(e);
@@ -497,7 +504,8 @@ function layoutDay(evs) {
 }
 function renderTimeGrid(days) {
   const evs = cvEvents(), now = Date.now(), tk = todayK();
-  const head = days.map(d => `<div class="${keyOf(d) === tk ? 'td' : ''}"><button type="button" data-day="${keyOf(d)}">${WD[d.getDay()]}<b>${d.getDate()}</b></button></div>`).join('');
+  const offEvs = cvOffEvents(), offDay = d => isDayOff(d, offEvs);
+  const head = days.map(d => `<div class="${keyOf(d) === tk ? 'td' : ''}${offDay(d) ? ' off' : ''}"><button type="button" data-day="${keyOf(d)}">${WD[d.getDay()]}<b>${d.getDate()}</b>${offDay(d) ? '<em class="offtag">Off</em>' : ''}</button></div>`).join('');
   const all = days.map(d => {
     const a = d.getTime(), b = addDays(d, 1).getTime();
     return `<div>${evs.filter(e => dayLevel(e) && e.s < b && e.e > a).map(e => evBtn('ab', e, esc(e.title))).join('')}</div>`;
@@ -518,12 +526,13 @@ function renderTimeGrid(days) {
     }).join('');
     const nowl = keyOf(d) === tk && now >= ws && now <= we ? `<div class="nowl" style="top:${(now - ws) / 36e5 * HH}px"></div>` : '';
     const band = `<div class="workband" style="top:${(WORK_START - GRID_START) * HH}px;height:${(WORK_END - WORK_START) * HH}px"></div>`;
-    return `<div class="dcol${keyOf(d) === tk ? ' td' : ''}" data-date="${keyOf(d)}" title="Click to add an event">${band}${blocks}${nowl}</div>`;
+    const off = offDay(d);
+    return `<div class="dcol${keyOf(d) === tk ? ' td' : ''}${off ? ' off' : ''}" data-date="${keyOf(d)}" title="Click to add an event">${off ? '' : band}${blocks}${nowl}</div>`;
   }).join('');
   return `<div class="tg" style="--days:${days.length};--hh:${HH}px;--hrs:${GRID_HOURS}"><div class="tg-head"><div></div>${head}</div><div class="tg-all"><div class="lab">All day</div>${all}</div><div class="tg-scroll" id="tgScroll"><div class="tg-grid"><div class="hours">${hours}</div>${cols}</div></div></div>`;
 }
 function renderMonth() {
-  const [a] = cvRange(), evs = cvEvents(), tk = todayK(), m = CV.date.getMonth();
+  const [a] = cvRange(), evs = cvEvents(), tk = todayK(), m = CV.date.getMonth(), offEvs = cvOffEvents();
   const cells = [], ncol = CV.weekends ? 7 : 5;
   for (let i = 0; i < 42; i++) {
     const d = addDays(a, i), k = keyOf(d), s = d.getTime(), e = addDays(d, 1).getTime();
@@ -533,7 +542,8 @@ function renderMonth() {
     const shown = day.slice(0, 3).map(x => evBtn(`me${dayLevel(x) ? ' alld' : inWorkday(x) ? ' work' : ' off'}`, x, `<span class="dot" style="--c:${esc(evColor(x))}"></span>${dayLevel(x) ? '' : `<span class="tm">${esc(timeStr(x.s).replace(':00', ''))}</span>`}<span class="nm">${esc(x.title)}</span>`)).join('');
     const more = day.length > 3 ? `<button type="button" class="more" data-day="${k}"><span class="ml">${day.length - 3} more</span><span class="ms">+${day.length - 3}</span></button>` : '';
     const due = openTasks().filter(t => t.due === k).length;
-    cells.push(`<div class="mc${rc}${d.getMonth() !== m ? ' oth' : ''}${k === tk ? ' td' : ''}"><button type="button" class="dn" data-day="${k}" aria-label="${esc(d.toDateString())}">${d.getDate()}</button>${shown}${more}${due ? `<span class="mtd">${due} ${due === 1 ? 'to-do' : 'to-dos'}</span>` : ''}</div>`);
+    const off = isDayOff(d, offEvs);
+    cells.push(`<div class="mc${rc}${d.getMonth() !== m ? ' oth' : ''}${k === tk ? ' td' : ''}${off ? ' off' : ''}"><button type="button" class="dn" data-day="${k}" aria-label="${esc(d.toDateString())}">${d.getDate()}</button>${shown}${more}${due ? `<span class="mtd">${due} ${due === 1 ? 'to-do' : 'to-dos'}</span>` : ''}</div>`);
   }
   const wds = CV.weekends ? WD : WD.slice(1, 6);
   return `<div class="mg" style="grid-template-columns:repeat(${ncol},minmax(0,1fr))">${wds.map(w => `<div class="wd">${w}</div>`).join('')}${cells.join('')}</div>`;

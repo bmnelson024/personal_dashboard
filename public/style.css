@@ -228,3 +228,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .me.work{background:color-mix(in srgb,var(--slate) 11%,transparent)}
 .me.off .nm,.me.off .tm{color:var(--mute)}
 .me.off{font-style:italic}
+/* day off: whole workday blocked */
+.dcol.off,.mc.off,.day.off{background-image:repeating-linear-gradient(135deg,color-mix(in srgb,var(--mute) 16%,transparent) 0 6px,transparent 6px 14px);background-color:color-mix(in srgb,var(--mute) 7%,var(--bg))}
+.offtag{display:inline-block;font-style:normal;font-size:11px;font-weight:700;color:var(--mute);border:1px solid var(--rule);border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:2px;background:var(--bg);font-family:Inter,sans-serif}
+.day.off{padding-left:6px;border-radius:4px}
+.dl .offtag{display:block;width:max-content;margin:4px 0 0}
