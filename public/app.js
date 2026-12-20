@@ -245,6 +245,7 @@ function renderAgenda() {
 function renderWeek() {
   const rows = [], wk = CV.weekends;
   $('wkH').textContent = wk ? 'Next 7 days' : 'Next 5 workdays';
+  let sumMeet = 0, sumDue = 0, sumOff = 0;
   for (let i = 1, n = 0; n < (wk ? 7 : 5) && i < 14; i++) {
     const d = addDays(todayD(), i), k = keyOf(d), a = d.getTime(), b = addDays(d, 1).getTime();
     if (!wk && (d.getDay() === 0 || d.getDay() === 6)) continue;
@@ -256,9 +257,11 @@ function renderWeek() {
     if (due) items.push(`<li class="due">${due} ${due === 1 ? 'to-do' : 'to-dos'} due</li>`);
     if (!items.length) items.push(`<li class="note">${hasCals() ? 'Open' : 'No to-dos due'}</li>`);
     const off = isDayOff(d, S.events);
+    sumMeet += evs.filter(e => !dayLevel(e) && !isAway(e)).length; sumDue += due; if (off) sumOff++;
     rows.push(`<div class="day${off ? ' off' : ''}"><div class="dl">${WD[d.getDay()]}<span>${d.getDate()}</span>${off ? '<em class="offtag">Off</em>' : ''}</div><ul>${items.join('')}</ul></div>`);
   }
   $('week').innerHTML = rows.join('');
+  $('wkSum').textContent = [`${sumMeet} ${sumMeet === 1 ? 'meeting' : 'meetings'}`, sumDue ? `${sumDue} ${sumDue === 1 ? 'to-do' : 'to-dos'} due` : '', sumOff ? `${sumOff} ${sumOff === 1 ? 'day' : 'days'} off` : ''].filter(Boolean).join(', ');
 }
 function areaOptions(sel) {
   return S.areas.map(a => `<option value="${esc(a.id)}"${a.id === sel ? ' selected' : ''}>${esc(a.name)}</option>`).join('') + `<option value=""${sel === '' ? ' selected' : ''}>Unfiled</option>`;
@@ -304,7 +307,7 @@ function renderTodos() {
   if (wasOpen) el.querySelector('details.done').open = true;
   $('clearDone')?.addEventListener('click', ev => { ev.preventDefault(); clearDone(done); });
 }
-function renderAll() { renderInboxes(); renderHeader(); renderAgenda(); renderWeek(); renderChips(); renderTodos(); }
+function renderAll() { renderInboxes(); renderHeader(); renderAgenda(); renderWeek(); renderChips(); renderTodos(); renderPrayers(); }
 
 /* ---------- data: tasks ---------- */
 const fromRow = r => ({ id: r.id, title: r.title, area: r.area ?? '', due: r.due, pri: !!r.pri, notes: r.notes || '', repeat: r.repeat || '', done: !!r.done, doneAt: r.done_at ? Date.parse(r.done_at) : null, created: r.created_at ? Date.parse(r.created_at) : Date.now() });
@@ -810,12 +813,12 @@ $('feedReset').addEventListener('click', async () => {
 });
 $('feedCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(feedUrl()); toast('Link copied.'); } catch { $('feedUrl').select(); toast('Press Ctrl+C or Cmd+C to copy.'); } });
 $('backup').addEventListener('click', async () => {
-  const [t, p, c, st] = await Promise.all([sb.from('tasks').select('*'), sb.from('personal_events').select('*'), sb.from('calendars').select('*'), sb.from('settings').select('*').maybeSingle()]);
-  const data = { app: 'Day Book', exported: new Date().toISOString(), tasks: t.data || [], personal_events: p.data || [], calendars: c.data || [], settings: st.data || null };
+  const [t, p, c, st, pr] = await Promise.all([sb.from('tasks').select('*'), sb.from('personal_events').select('*'), sb.from('calendars').select('*'), sb.from('settings').select('*').maybeSingle(), sb.from('prayers').select('*')]);
+  const data = { app: 'Day Book', exported: new Date().toISOString(), tasks: t.data || [], personal_events: p.data || [], calendars: c.data || [], settings: st.data || null, prayers: pr.data || [] };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `daybook-backup-${todayK()}.json`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  toast(`Backup downloaded: ${data.tasks.length} to-dos, ${data.personal_events.length} personal events. It includes your calendar links, so keep the file private.`);
+  toast(`Backup downloaded: ${data.tasks.length} to-dos, ${data.personal_events.length} personal events, ${data.prayers.length} prayer requests. It includes your calendar links, so keep the file private.`);
 });
 
 // Restore: adds or updates rows from a backup file. Nothing that exists now is deleted.
@@ -828,14 +831,14 @@ $('restoreFile').addEventListener('change', async () => {
   if (!d || d.app !== 'Day Book' || !Array.isArray(d.tasks)) { restoreData = null; $('restoreMsg').textContent = 'That file is not a Day Book backup.'; $('restoreGo').hidden = true; return; }
   restoreData = d; $('restoreGo').hidden = false;
   const when = d.exported ? new Date(d.exported).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'an unknown date';
-  $('restoreMsg').textContent = `Backup from ${when}: ${d.tasks.length} to-dos, ${(d.personal_events || []).length} personal events, ${(d.calendars || []).length} calendars${d.settings ? ', and your businesses' : ''}. Restoring adds anything missing and puts changed items back the way they were in the backup. Nothing you have now is deleted.`;
+  $('restoreMsg').textContent = `Backup from ${when}: ${d.tasks.length} to-dos, ${(d.personal_events || []).length} personal events, ${(d.prayers || []).length} prayer requests, ${(d.calendars || []).length} calendars${d.settings ? ', and your businesses' : ''}. Restoring adds anything missing and puts changed items back the way they were in the backup. Nothing you have now is deleted.`;
 });
 $('restoreCancel').addEventListener('click', () => { restoreData = null; $('restoreBox').hidden = true; });
 $('restoreGo').addEventListener('click', async () => {
   const d = restoreData; if (!d) return;
   const uid = S.session.user.id, mine = r => ({ ...r, user_id: uid }); // works even if restored into a new account
   $('restoreGo').disabled = true; $('restoreMsg').textContent = 'Restoring…';
-  const steps = [['tasks', d.tasks], ['personal_events', d.personal_events || []], ['calendars', d.calendars || []]];
+  const steps = [['tasks', d.tasks], ['personal_events', d.personal_events || []], ['calendars', d.calendars || []], ['prayers', d.prayers || []]];
   try {
     for (const [table, rows] of steps) for (let i = 0; i < rows.length; i += 500) {
       const { error } = await sb.from(table).upsert(rows.slice(i, i + 500).map(mine));
@@ -844,7 +847,7 @@ $('restoreGo').addEventListener('click', async () => {
     if (d.settings) { const { error } = await sb.from('settings').upsert(mine(d.settings)); if (error) throw new Error('settings: ' + error.message); }
   } catch (e) { $('restoreMsg').textContent = 'Restore stopped: ' + e.message + '. Anything before that point was restored.'; $('restoreGo').disabled = false; return; }
   $('restoreGo').disabled = false; $('restoreBox').hidden = true; restoreData = null;
-  await Promise.all([loadSettings(), loadTasks(), loadPersonal()]);
+  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers()]);
   rebuildEvents(); CV.store = {}; renderAll(); refreshCalendars(); $('setOv').classList.remove('open');
   toast('Backup restored.');
 });
@@ -899,6 +902,101 @@ $('pColor').addEventListener('change', async () => {
   if (error && /prefs/i.test(error.message)) { S.prefsCol = false; $('pColorNote').textContent = 'Saved on this device. Run the one-time Supabase update to keep it on every device.'; return; }
   $('pColorNote').textContent = error ? 'Could not save: ' + error.message : 'Saved.';
 });
+
+/* ---------- prayer list ---------- */
+S.prayers = []; S.prState = 'loading';
+const prFromRow = r => ({ id: r.id, person: r.person || '', request: r.request || '', notes: r.notes || '', count: r.prayed_count || 0, last: r.last_prayed_at ? Date.parse(r.last_prayed_at) : null, answered: !!r.answered, answeredAt: r.answered_at ? Date.parse(r.answered_at) : null, answeredNote: r.answered_note || '', created: r.created_at ? Date.parse(r.created_at) : Date.now() });
+const prToRow = v => ({ id: v.id, person: v.person, request: v.request, notes: v.notes, prayed_count: v.count, last_prayed_at: v.last ? new Date(v.last).toISOString() : null, answered: v.answered, answered_at: v.answeredAt ? new Date(v.answeredAt).toISOString() : null, answered_note: v.answeredNote });
+const prayedToday = v => v.last && keyOf(new Date(v.last)) === todayK();
+function agoLabel(ms) {
+  const d = new Date(ms), days = Math.round((todayD() - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 14 ? `${days} days ago` : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+async function loadPrayers() {
+  const { data, error } = await sb.from('prayers').select('*').order('created_at');
+  if (error) { S.prState = /prayers|PGRST205|42P01|schema cache|does not exist/i.test(error.message + ' ' + error.code) ? 'missing' : 'error'; renderPrayers(); return; }
+  const prev = new Map(S.prayers.map(v => [v.id, v.prevLast]));
+  S.prayers = data.map(r => ({ ...prFromRow(r), prevLast: prev.get(r.id) })); S.prState = 'ready'; cache.set('prayers', S.prayers); renderPrayers();
+}
+function prSave(v, before) {
+  const i = S.prayers.findIndex(x => x.id === v.id); if (i >= 0) S.prayers[i] = v; else S.prayers.push(v);
+  cache.set('prayers', S.prayers); renderPrayers();
+  sb.from('prayers').upsert(prToRow(v)).then(({ error }) => {
+    if (!error) return;
+    if (before) { const j = S.prayers.findIndex(x => x.id === v.id); if (j >= 0) S.prayers[j] = before; } else S.prayers = S.prayers.filter(x => x.id !== v.id);
+    renderPrayers(); banner(/prayers|schema cache/i.test(error.message) ? 'The prayer list needs its one-time Supabase setup (see the setup notes).' : 'Could not save: ' + error.message);
+  });
+}
+function prDelete(id) {
+  const v = S.prayers.find(x => x.id === id); if (!v) return;
+  S.prayers = S.prayers.filter(x => x.id !== id); cache.set('prayers', S.prayers); renderPrayers();
+  sb.from('prayers').delete().eq('id', id).then(({ error }) => { if (error) { S.prayers.push(v); renderPrayers(); banner('Could not delete: ' + error.message); } });
+  toast('Prayer request deleted.', () => prSave({ ...v }));
+}
+function prRow(v) {
+  const n = c => `${c} ${c === 1 ? 'time' : 'times'}`;
+  const stats = v.answered
+    ? [`Answered ${v.answeredAt ? agoLabel(v.answeredAt) : ''}`.trim(), v.count ? `prayed ${n(v.count)}` : ''].filter(Boolean).join(' · ')
+    : [v.last ? `Prayed ${agoLabel(v.last)}` : 'Not prayed for yet', v.count ? n(v.count) : '', `since ${new Date(v.created).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`].filter(Boolean).join(' · ');
+  const btn = v.answered ? '' : `<button type="button" class="pray${prayedToday(v) ? ' done' : ''}" data-pray="${esc(v.id)}" aria-label="${prayedToday(v) ? 'Prayed today, tap to undo' : 'Mark prayed today'}: ${esc(v.person || v.request)}">${prayedToday(v) ? 'Prayed today' : 'Prayed'}</button>`;
+  return `<li class="pr${v.answered ? ' ans' : ''}" data-id="${esc(v.id)}"><div><div class="req">${v.person ? `<span class="who">${esc(v.person)}</span> · ` : ''}${esc(v.request)}</div>${v.answered && v.answeredNote ? `<div class="ansn">${esc(v.answeredNote)}</div>` : ''}<div class="meta">${esc(stats)}</div></div>${btn}</li>`;
+}
+function renderPrayers() {
+  const el = $('prayers'); if (!el) return;
+  if (S.prState === 'missing') { el.innerHTML = '<div class="empty"><p>One-time setup: run the prayer list SQL in Supabase (it is at the end of supabase/schema.sql), then refresh.</p></div>'; $('prNote').textContent = ''; return; }
+  if (S.prState === 'loading' && !S.prayers.length) { el.innerHTML = '<p class="note">Loading…</p>'; return; }
+  // not yet prayed for today first, longest since last prayed at the top
+  const open = S.prayers.filter(v => !v.answered).sort((a, b) => (prayedToday(a) - prayedToday(b)) || (a.last || 0) - (b.last || 0) || a.created - b.created);
+  const ans = S.prayers.filter(v => v.answered).sort((a, b) => (b.answeredAt || 0) - (a.answeredAt || 0));
+  const left = open.filter(v => !prayedToday(v)).length;
+  $('prNote').textContent = open.length ? (left ? `${left} to pray for today` : 'All prayed for today') : '';
+  let html = open.length ? `<ul class="prs">${open.map(prRow).join('')}</ul>` : `<div class="empty grp"><p>${S.prayers.length ? 'No open requests.' : 'Add someone you are praying for above. Tap Prayed each day you pray for them, and mark it answered when it is.'}</p></div>`;
+  if (ans.length) html += `<details class="done"><summary>Answered prayers (${ans.length})</summary><ul class="prs">${ans.map(prRow).join('')}</ul></details>`;
+  const wasOpen = el.querySelector('details.done')?.open;
+  el.innerHTML = html;
+  if (wasOpen) el.querySelector('details.done').open = true;
+}
+$('prForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const raw = $('prQ').value.trim(); if (!raw) return;
+  const m = raw.match(/^([^:]{1,60}):\s*(.+)$/); // "Mom: knee surgery" -> person + request
+  prSave({ id: crypto.randomUUID(), person: m ? m[1].trim() : '', request: m ? m[2].trim() : raw, notes: '', count: 0, last: null, answered: false, answeredAt: null, answeredNote: '', created: Date.now() });
+  $('prQ').value = '';
+});
+$('prayers').addEventListener('click', e => {
+  const b = e.target.closest('[data-pray]');
+  if (b) {
+    const v = S.prayers.find(x => x.id === b.dataset.pray); if (!v) return;
+    const before = { ...v };
+    if (prayedToday(v)) prSave({ ...v, count: Math.max(0, v.count - 1), last: v.prevLast ?? null, prevLast: undefined }, before); // tap again to undo today's
+    else prSave({ ...v, count: v.count + 1, last: Date.now(), prevLast: v.last }, before);
+    return;
+  }
+  const li = e.target.closest('.pr'); if (li) openPrayer(li.dataset.id);
+});
+let prEditing = null;
+function openPrayer(id) {
+  const v = S.prayers.find(x => x.id === id); if (!v) return; prEditing = id;
+  $('prPerson').value = v.person; $('prReq').value = v.request; $('prNotes').value = v.notes;
+  $('prAns').checked = v.answered; $('prAnsNote').value = v.answeredNote; $('prAnsF').hidden = !v.answered;
+  $('prStats').textContent = `Added ${new Date(v.created).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. ${v.count ? `Prayed ${v.count} ${v.count === 1 ? 'time' : 'times'}, last ${agoLabel(v.last)}.` : 'Not prayed for yet.'}`;
+  $('prOv').classList.add('open'); setTimeout(() => $('prReq').focus(), 0);
+}
+function closePrayer() { $('prOv').classList.remove('open'); prEditing = null; }
+$('prAns').addEventListener('change', () => { $('prAnsF').hidden = !$('prAns').checked; });
+$('prCancel').addEventListener('click', closePrayer);
+$('prDel').addEventListener('click', () => { const id = prEditing; closePrayer(); prDelete(id); });
+$('prEdForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = S.prayers.find(x => x.id === prEditing); if (!v) return;
+  const ans = $('prAns').checked;
+  const next = { ...v, person: $('prPerson').value.trim(), request: $('prReq').value.trim() || v.request, notes: $('prNotes').value.trim(), answered: ans, answeredAt: ans ? (v.answeredAt || Date.now()) : null, answeredNote: ans ? $('prAnsNote').value.trim() : '' };
+  closePrayer(); prSave(next, { ...v });
+  if (ans && !v.answered) toast('Marked answered. It is kept under Answered prayers.', () => prSave({ ...v }, next));
+});
+// Next 5 workdays fold-out: remember open or closed
+$('wkSec').open = cache.get('wkOpen') === true;
+$('wkSec').addEventListener('toggle', () => cache.set('wkOpen', $('wkSec').open));
 
 /* ---------- events ---------- */
 $('addForm').addEventListener('submit', e => {
@@ -1001,13 +1099,13 @@ $('areaSave').addEventListener('click', async () => {
 $('signOut').addEventListener('click', async () => { await sb.auth.signOut(); try { localStorage.clear(); } catch {} location.reload(); });
 $('refresh').addEventListener('click', () => { refreshCalendars(); if (!$('calView').hidden) { CV.store = {}; CV.keepScroll = true; cvLoad(true); } });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeEditor(); $('setOv').classList.remove('open'); $('evOv').classList.remove('open'); $('neOv').classList.remove('open'); $('ftOv').classList.remove('open'); }
+  if (e.key === 'Escape') { closeEditor(); $('setOv').classList.remove('open'); $('evOv').classList.remove('open'); $('neOv').classList.remove('open'); $('ftOv').classList.remove('open'); closePrayer(); }
   if (!$('calView').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !e.metaKey && !e.ctrlKey && !document.querySelector('.ov.open')) {
     if (e.key === 'ArrowLeft') cvStep(-1); else if (e.key === 'ArrowRight') cvStep(1); else if (e.key === 't') cvGo(null, todayD()); else if (e.key === 'd') cvGo('day'); else if (e.key === 'w') cvGo('week'); else if (e.key === 'm') cvGo('month');
   }
   if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('app').hidden) { e.preventDefault(); $('q').focus(); }
 });
-for (const ov of ['edOv', 'setOv', 'evOv', 'neOv', 'ftOv']) $(ov).addEventListener('click', e => { if (e.target.id === ov) { $(ov).classList.remove('open'); if (ov === 'edOv') editing = null; } });
+for (const ov of ['edOv', 'setOv', 'evOv', 'neOv', 'ftOv', 'prOv']) $(ov).addEventListener('click', e => { if (e.target.id === ov) { $(ov).classList.remove('open'); if (ov === 'edOv') editing = null; } });
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault(); $('lgErr').hidden = true;
   const { error } = await sb.auth.signInWithPassword({ email: $('lgEmail').value.trim(), password: $('lgPass').value });
@@ -1032,7 +1130,8 @@ async function start(session) {
   rebuildEvents();
   renderAll();
   route();
-  await Promise.all([loadSettings(), loadTasks(), loadPersonal()]);
+  S.prayers = cache.get('prayers') || []; if (S.prayers.length) S.prState = 'cached';
+  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers()]);
   rebuildEvents();
   renderAll();
   if (!$('calView').hidden) cvLoad();
@@ -1041,6 +1140,10 @@ async function start(session) {
     if (p.eventType === 'DELETE') S.tasks = S.tasks.filter(t => t.id !== p.old.id);
     else upsertLocal(fromRow(p.new));
     changed();
+  }).on('postgres_changes', { event: '*', schema: 'public', table: 'prayers' }, p => {
+    if (p.eventType === 'DELETE') S.prayers = S.prayers.filter(v => v.id !== p.old.id);
+    else { const v = prFromRow(p.new), i = S.prayers.findIndex(x => x.id === v.id); if (i >= 0) S.prayers[i] = { ...v, prevLast: S.prayers[i].prevLast }; else S.prayers.push(v); }
+    cache.set('prayers', S.prayers); renderPrayers();
   }).on('postgres_changes', { event: '*', schema: 'public', table: 'personal_events' }, p => {
     if (p.eventType === 'DELETE') S.pev = S.pev.filter(v => v.id !== p.old.id);
     else { const v = pevFromRow(p.new), i = S.pev.findIndex(x => x.id === v.id); if (i >= 0) S.pev[i] = v; else S.pev.push(v); }
@@ -1050,7 +1153,7 @@ async function start(session) {
   setInterval(() => refreshCalendars(), 15 * 60000);
   let lastDay = todayK();
   setInterval(() => { if (todayK() !== lastDay) { lastDay = todayK(); refreshCalendars(); } }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadTasks(); loadPersonal().then(personalChanged); if (Date.now() - (S.calAt || 0) > 5 * 60000) refreshCalendars(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadTasks(); loadPrayers(); loadPersonal().then(personalChanged); if (Date.now() - (S.calAt || 0) > 5 * 60000) refreshCalendars(); } });
 }
 
 (async () => {

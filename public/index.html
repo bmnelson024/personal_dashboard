@@ -50,10 +50,10 @@
       <div class="sechead"><h2 id="agH">Schedule</h2><span class="note"><span id="calNote"></span> <button class="lnk" type="button" id="findDash">Find open time</button> <button class="lnk" type="button" id="addEvDash">Add event</button> <button class="lnk" type="button" id="expandCal">Open calendar</button></span></div>
       <div id="agenda"></div>
     </section>
-    <section class="sec" id="wkSec" aria-labelledby="wkH">
-      <div class="sechead"><h2 id="wkH">Next 7 days</h2></div>
+    <details class="sec fold" id="wkSec">
+      <summary><h2 id="wkH">Next 5 workdays</h2><span class="note" id="wkSum"></span></summary>
       <div id="week"></div>
-    </section>
+    </details>
   </div>
   <div class="colR">
     <section class="sec" aria-labelledby="tdH">
@@ -69,6 +69,16 @@
       </form>
       <p class="hint">Shortcuts while typing: <b>#n6</b> sets the business, <b>!</b> marks it high priority, and ending with <b>today</b>, <b>tomorrow</b>, <b>fri</b> or <b>12/3</b> sets the due date.</p>
       <div id="todos"></div>
+    </section>
+  </div>
+  <div class="colP">
+    <section class="sec" id="prSec" aria-labelledby="prH">
+      <div class="sechead"><h2 id="prH">Prayer list</h2><span class="note" id="prNote"></span></div>
+      <form class="add add2" id="prForm" autocomplete="off">
+        <input type="text" id="prQ" placeholder="Who and what, e.g. Mom: knee surgery Tuesday" aria-label="New prayer request">
+        <button class="btn pri" type="submit">Add</button>
+      </form>
+      <div id="prayers"></div>
     </section>
   </div>
 </main>
@@ -87,6 +97,19 @@
   <div class="hrs" id="cHours" aria-label="Meeting hours by calendar"></div>
   <div id="cBody"></div>
 </section>
+</div>
+
+<div class="ov" id="prOv" role="dialog" aria-modal="true" aria-labelledby="prEdH">
+  <form class="dlg" id="prEdForm">
+    <h2 id="prEdH">Prayer request</h2>
+    <label class="fld">For<input type="text" id="prPerson" placeholder="Who, e.g. Mom, the Smith family"></label>
+    <label class="fld">Request<textarea id="prReq" required></textarea></label>
+    <label class="fld">Notes<textarea id="prNotes" placeholder="Updates, scripture, anything to remember"></textarea></label>
+    <p class="note" id="prStats"></p>
+    <label class="chkl"><input type="checkbox" id="prAns"> Answered</label>
+    <label class="fld" id="prAnsF">How it was answered<textarea id="prAnsNote" placeholder="Optional"></textarea></label>
+    <div class="acts"><button class="btn warn" type="button" id="prDel">Delete</button><span class="sp"></span><button class="btn" type="button" id="prCancel">Cancel</button><button class="btn pri" type="submit">Save</button></div>
+  </form>
 </div>
 
 <div class="ov" id="edOv" role="dialog" aria-modal="true" aria-labelledby="edH">

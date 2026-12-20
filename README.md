@@ -8,6 +8,7 @@ Brian's personal dashboard: to-dos for every business plus personal, all of his 
 - **Unavailable blocks:** "Unavailable" holds are hidden from the dashboard, and any booking missing a matching hold on the calendars you check is flagged with a red **!**. Out-of-office and whole-day holds don't count as meetings.
 - **Find open time:** free slots across all calendars for a chosen length and week, with a Copy for email button.
 - **Personal calendar:** stored in Day Book, with weekly repeats, skip one date, and a private subscribe link for your phone, Outlook, Google or the Skylight.
+- **Prayer list:** on the dashboard; add "Name: request", tap Prayed each day, mark answered with a note to keep a record under Answered prayers.
 - **To-dos:** repeating to-dos (daily to yearly), high priority, notes, undo, and Block time to put a to-do on the calendar.
 - **New events for Outlook calendars:** fill in the event in Day Book and it opens in the right Outlook account to save.
 - **Inbox shortcuts:** one button per Outlook account under the date; with the email address set in Settings > Inboxes, each opens that account's inbox (via Microsoft's login_hint).

@@ -104,3 +104,25 @@ alter table public.settings add column if not exists inboxes jsonb not null defa
 
 -- Small app preferences such as the Personal calendar color (added Dec 2026).
 alter table public.settings add column if not exists prefs jsonb not null default '{}'::jsonb;
+
+-- Prayer list (added Dec 2026).
+create table if not exists public.prayers (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  person text not null default '',
+  request text not null,
+  notes text not null default '',
+  prayed_count int not null default 0,
+  last_prayed_at timestamptz,
+  answered boolean not null default false,
+  answered_at timestamptz,
+  answered_note text not null default '',
+  created_at timestamptz not null default now()
+);
+alter table public.prayers enable row level security;
+drop policy if exists "own prayers" on public.prayers;
+create policy "own prayers" on public.prayers for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+do $$ begin
+  alter publication supabase_realtime add table public.prayers;
+exception when duplicate_object then null; end $$;
