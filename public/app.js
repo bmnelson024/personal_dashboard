@@ -601,7 +601,7 @@ function showEvent(e) {
 }
 function setView(v) {
   const cal = v === 'calendar';
-  $('dash').hidden = cal; $('calView').hidden = !cal;
+  $('dash').hidden = cal; $('calView').hidden = !cal; renderVotd();
   $('navDash').setAttribute('aria-pressed', !cal); $('navCal').setAttribute('aria-pressed', cal);
   if (cal) { CV.keepScroll = false; cvLoad(); }
 }
@@ -998,6 +998,28 @@ $('prEdForm').addEventListener('submit', e => {
 $('wkSec').open = cache.get('wkOpen') === true;
 $('wkSec').addEventListener('toggle', () => cache.set('wkOpen', $('wkSec').open));
 
+/* ---------- verse of the day (YouVersion, via /api/votd) ---------- */
+const dayOfYear = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(d.getFullYear(), 0, 1)) / 864e5) + 1;
+function renderVotd() {
+  const v = S.votd, onDash = $('calView').hidden;
+  $('votd').hidden = !v || !onDash;
+  if (!v) return;
+  $('vtText').textContent = v.text; // italic set apart from the page; the verse keeps its own quotation marks
+  $('vtRef').textContent = [v.reference, v.version].filter(Boolean).join(' · ');
+}
+async function loadVotd() {
+  const k = todayK(), c = cache.get('votd');
+  if (c && c.date === k) { S.votd = c; renderVotd(); return; }
+  try {
+    const { data } = await sb.auth.getSession();
+    const r = await fetch(`/api/votd?day=${dayOfYear(new Date())}`, { headers: { Authorization: 'Bearer ' + data.session.access_token } });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok || body.error) { S.votd = null; renderVotd(); return; } // not set up yet, or YouVersion unavailable: hide quietly
+    S.votd = { ...body, date: k }; cache.set('votd', S.votd);
+  } catch { S.votd = null; }
+  renderVotd();
+}
+
 /* ---------- events ---------- */
 $('addForm').addEventListener('submit', e => {
   e.preventDefault(); const raw = $('q').value; if (!raw.trim()) return;
@@ -1131,6 +1153,7 @@ async function start(session) {
   renderAll();
   route();
   S.prayers = cache.get('prayers') || []; if (S.prayers.length) S.prState = 'cached';
+  loadVotd();
   await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers()]);
   rebuildEvents();
   renderAll();
@@ -1152,7 +1175,7 @@ async function start(session) {
   setInterval(() => { renderHeader(); renderAgenda(); renderCal(); }, 60000);
   setInterval(() => refreshCalendars(), 15 * 60000);
   let lastDay = todayK();
-  setInterval(() => { if (todayK() !== lastDay) { lastDay = todayK(); refreshCalendars(); } }, 60000);
+  setInterval(() => { if (todayK() !== lastDay) { lastDay = todayK(); refreshCalendars(); loadVotd(); } }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadTasks(); loadPrayers(); loadPersonal().then(personalChanged); if (Date.now() - (S.calAt || 0) > 5 * 60000) refreshCalendars(); } });
 }
 
