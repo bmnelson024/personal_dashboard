@@ -1004,6 +1004,8 @@ function renderVotd() {
   const v = S.votd, onDash = $('calView').hidden;
   $('votd').hidden = !v || !onDash;
   if (!v) return;
+  $('votd').classList.toggle('verr', !!v.error);
+  if (v.error) { $('vtText').textContent = ''; $('vtRef').textContent = 'Verse of the day is not showing yet: ' + v.error; return; } // set up, but something on YouVersion's side needs attention
   $('vtText').textContent = v.text; // italic set apart from the page; the verse keeps its own quotation marks
   $('vtRef').textContent = [v.reference, v.version].filter(Boolean).join(' · ');
 }
@@ -1014,7 +1016,8 @@ async function loadVotd() {
     const { data } = await sb.auth.getSession();
     const r = await fetch(`/api/votd?day=${dayOfYear(new Date())}`, { headers: { Authorization: 'Bearer ' + data.session.access_token } });
     const body = await r.json().catch(() => ({}));
-    if (!r.ok || body.error) { S.votd = null; renderVotd(); return; } // not set up yet, or YouVersion unavailable: hide quietly
+    if (body.error === 'not_configured') { S.votd = null; renderVotd(); return; } // no key in Netlify yet: hide quietly
+    if (!r.ok || body.error) { S.votd = { error: body.error || `Day Book's server answered ${r.status}.` }; renderVotd(); return; } // not cached, so it retries next load
     S.votd = { ...body, date: k }; cache.set('votd', S.votd);
   } catch { S.votd = null; }
   renderVotd();

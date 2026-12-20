@@ -33,6 +33,7 @@ export default async (req) => {
   const headers = { 'X-YVP-App-Key': KEY, accept: 'application/json' };
   try {
     const v = await fetch(`${API}/verse_of_the_days/${day}`, { headers, signal: AbortSignal.timeout(6000) });
+    if (v.status === 401 || v.status === 403) return json({ error: 'YouVersion did not accept the app key. Check YOUVERSION_APP_KEY in Netlify and redeploy.' }, 502);
     if (!v.ok) return json({ error: `YouVersion answered ${v.status} for the verse of the day.` }, 502);
     const { passage_id } = await v.json();
     if (!passage_id) return json({ error: 'No verse of the day returned.' }, 502);
@@ -46,7 +47,7 @@ export default async (req) => {
       if (!text) continue;
       return json({ day, passage_id, reference: body.reference || passage_id, text, version: NAMES[id] || '', bible_id: id }, 200, 'private, max-age=21600');
     }
-    return json({ error: 'None of the chosen translations are enabled for this app key.' }, 502);
+    return json({ error: `today's verse is ${passage_id}, but no Bible translation is turned on for this app key yet. In the YouVersion Platform, open Bible Licenses and add at least one translation (for example KJV or NIV), then refresh.` }, 502);
   } catch (e) {
     return json({ error: e.name === 'TimeoutError' ? 'YouVersion took too long to answer.' : String(e.message || e).slice(0, 200) }, 502);
   }

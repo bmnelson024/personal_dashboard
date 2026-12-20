@@ -267,3 +267,5 @@ ul.prs{list-style:none;margin:10px 0 0;padding:0}
 .votd .vref{margin:6px 0 0;font-size:14px;color:var(--mute)}
 .votd .vref span{font-weight:600;color:var(--ink)}
 .votd a{color:var(--slate);margin-left:8px}
+.votd.verr blockquote{display:none}
+.votd.verr .vref{color:var(--red)}
