@@ -2,11 +2,11 @@
 // Today's Verse of the Day from YouVersion (the same curated verse Bible.com shows),
 // with its text in the chosen translation. Needs a free YouVersion Platform app key in
 // Netlify as YOUVERSION_APP_KEY. Optional YOUVERSION_BIBLE_ID picks the translation
-// (111 = NIV, the one Bible.com shows); if that Bible isn't enabled for the key, the
+// (111 = NIV, the one Bible.com shows; 59 = ESV); if that Bible isn't enabled for the key, the
 // next ones in the list are tried.
 const API = 'https://api.youversion.com/v1';
 const FALLBACK_BIBLES = ['111', '1', '12']; // NIV, KJV, ASV
-const NAMES = { 111: 'NIV', 1: 'KJV', 12: 'ASV', 206: 'WEB' };
+const NAMES = { 111: 'NIV', 59: 'ESV', 1: 'KJV', 12: 'ASV', 206: 'WEB' };
 
 const json = (body, status = 200, cache = 'no-store') =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': cache } });
