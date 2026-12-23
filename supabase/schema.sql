@@ -126,3 +126,31 @@ create policy "own prayers" on public.prayers for all to authenticated
 do $$ begin
   alter publication supabase_realtime add table public.prayers;
 exception when duplicate_object then null; end $$;
+
+-- Client task tracker, starting with Rosamond Financial Group (added Dec 2026).
+-- "client" keeps each client's list separate, so more trackers can be added later.
+create table if not exists public.client_tasks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  client text not null default 'rfg',
+  title text not null,
+  status text not null default 'todo' check (status in ('todo', 'doing', 'waiting', 'done')),
+  priority smallint not null default 3 check (priority between 1 and 4),
+  due date,
+  category text not null default '',
+  requested_by text not null default '',
+  owner text not null default '',
+  notes text not null default '',
+  checklist jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  done_at timestamptz
+);
+create index if not exists client_tasks_user_client on public.client_tasks (user_id, client);
+alter table public.client_tasks enable row level security;
+drop policy if exists "own client tasks" on public.client_tasks;
+create policy "own client tasks" on public.client_tasks for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+do $$ begin
+  alter publication supabase_realtime add table public.client_tasks;
+exception when duplicate_object then null; end $$;

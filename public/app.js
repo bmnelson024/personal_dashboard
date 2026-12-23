@@ -202,6 +202,7 @@ function renderHeader() {
   if (late) bits.push(`<b class="late">${late} overdue</b>`);
   if (gapN) bits.push(`<button type="button" class="lnk late" id="gapLink">${gapN} ${gapN === 1 ? 'booking needs' : 'bookings need'} an Unavailable</button>`);
   bits.push(`${ot.length} open in all`);
+  if (S.rf && S.rf.length) { const ro = S.rf.filter(v => v.status !== 'done'), rl = ro.filter(v => v.due && v.due <= tk).length; if (rl) bits.push(`<button type="button" class="lnk late" id="rfLink">${rl} Rosamond ${rl === 1 ? 'task' : 'tasks'} due</button>`); }
   $('sum').innerHTML = bits.join(', ');
   document.title = due + late ? `(${due + late}) Day Book` : 'Day Book';
   if ('setAppBadge' in navigator) { (due + late ? navigator.setAppBadge(due + late) : navigator.clearAppBadge()).catch(() => {}); }
@@ -600,12 +601,13 @@ function showEvent(e) {
   $('evOv').classList.add('open');
 }
 function setView(v) {
-  const cal = v === 'calendar';
-  $('dash').hidden = cal; $('calView').hidden = !cal; renderVotd();
-  $('navDash').setAttribute('aria-pressed', !cal); $('navCal').setAttribute('aria-pressed', cal);
+  const cal = v === 'calendar', rf = v === 'rfg';
+  $('dash').hidden = cal || rf; $('calView').hidden = !cal; $('rfgView').hidden = !rf; renderVotd();
+  $('navDash').setAttribute('aria-pressed', !cal && !rf); $('navCal').setAttribute('aria-pressed', cal); $('navRfg').setAttribute('aria-pressed', rf);
   if (cal) { CV.keepScroll = false; cvLoad(); }
+  if (rf) renderRf();
 }
-const route = () => setView(location.hash === '#calendar' ? 'calendar' : 'dash');
+const route = () => setView(location.hash === '#calendar' ? 'calendar' : location.hash === '#rosamond' ? 'rfg' : 'dash');
 
 /* ---------- hours by business ---------- */
 // Meeting hours per calendar for what's on screen. Overlaps on one calendar count once;
@@ -813,12 +815,12 @@ $('feedReset').addEventListener('click', async () => {
 });
 $('feedCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(feedUrl()); toast('Link copied.'); } catch { $('feedUrl').select(); toast('Press Ctrl+C or Cmd+C to copy.'); } });
 $('backup').addEventListener('click', async () => {
-  const [t, p, c, st, pr] = await Promise.all([sb.from('tasks').select('*'), sb.from('personal_events').select('*'), sb.from('calendars').select('*'), sb.from('settings').select('*').maybeSingle(), sb.from('prayers').select('*')]);
-  const data = { app: 'Day Book', exported: new Date().toISOString(), tasks: t.data || [], personal_events: p.data || [], calendars: c.data || [], settings: st.data || null, prayers: pr.data || [] };
+  const [t, p, c, st, ct, pr] = await Promise.all([sb.from('tasks').select('*'), sb.from('personal_events').select('*'), sb.from('calendars').select('*'), sb.from('settings').select('*').maybeSingle(), sb.from('client_tasks').select('*'), sb.from('prayers').select('*')]);
+  const data = { app: 'Day Book', exported: new Date().toISOString(), tasks: t.data || [], personal_events: p.data || [], calendars: c.data || [], settings: st.data || null, prayers: pr.data || [], client_tasks: ct.data || [] };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `daybook-backup-${todayK()}.json`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  toast(`Backup downloaded: ${data.tasks.length} to-dos, ${data.personal_events.length} personal events, ${data.prayers.length} prayer requests. It includes your calendar links, so keep the file private.`);
+  toast(`Backup downloaded: ${data.tasks.length} to-dos, ${data.personal_events.length} personal events, ${data.prayers.length} prayer requests, ${data.client_tasks.length} Rosamond tasks. It includes your calendar links, so keep the file private.`);
 });
 
 // Restore: adds or updates rows from a backup file. Nothing that exists now is deleted.
@@ -831,14 +833,14 @@ $('restoreFile').addEventListener('change', async () => {
   if (!d || d.app !== 'Day Book' || !Array.isArray(d.tasks)) { restoreData = null; $('restoreMsg').textContent = 'That file is not a Day Book backup.'; $('restoreGo').hidden = true; return; }
   restoreData = d; $('restoreGo').hidden = false;
   const when = d.exported ? new Date(d.exported).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'an unknown date';
-  $('restoreMsg').textContent = `Backup from ${when}: ${d.tasks.length} to-dos, ${(d.personal_events || []).length} personal events, ${(d.prayers || []).length} prayer requests, ${(d.calendars || []).length} calendars${d.settings ? ', and your businesses' : ''}. Restoring adds anything missing and puts changed items back the way they were in the backup. Nothing you have now is deleted.`;
+  $('restoreMsg').textContent = `Backup from ${when}: ${d.tasks.length} to-dos, ${(d.personal_events || []).length} personal events, ${(d.prayers || []).length} prayer requests, ${(d.client_tasks || []).length} Rosamond tasks, ${(d.calendars || []).length} calendars${d.settings ? ', and your businesses' : ''}. Restoring adds anything missing and puts changed items back the way they were in the backup. Nothing you have now is deleted.`;
 });
 $('restoreCancel').addEventListener('click', () => { restoreData = null; $('restoreBox').hidden = true; });
 $('restoreGo').addEventListener('click', async () => {
   const d = restoreData; if (!d) return;
   const uid = S.session.user.id, mine = r => ({ ...r, user_id: uid }); // works even if restored into a new account
   $('restoreGo').disabled = true; $('restoreMsg').textContent = 'Restoring…';
-  const steps = [['tasks', d.tasks], ['personal_events', d.personal_events || []], ['calendars', d.calendars || []], ['prayers', d.prayers || []]];
+  const steps = [['tasks', d.tasks], ['personal_events', d.personal_events || []], ['calendars', d.calendars || []], ['prayers', d.prayers || []], ...(Array.isArray(d.client_tasks) && d.client_tasks.length ? [['client_tasks', d.client_tasks]] : [])];
   try {
     for (const [table, rows] of steps) for (let i = 0; i < rows.length; i += 500) {
       const { error } = await sb.from(table).upsert(rows.slice(i, i + 500).map(mine));
@@ -847,7 +849,7 @@ $('restoreGo').addEventListener('click', async () => {
     if (d.settings) { const { error } = await sb.from('settings').upsert(mine(d.settings)); if (error) throw new Error('settings: ' + error.message); }
   } catch (e) { $('restoreMsg').textContent = 'Restore stopped: ' + e.message + '. Anything before that point was restored.'; $('restoreGo').disabled = false; return; }
   $('restoreGo').disabled = false; $('restoreBox').hidden = true; restoreData = null;
-  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers()]);
+  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers(), loadRf()]);
   rebuildEvents(); CV.store = {}; renderAll(); refreshCalendars(); $('setOv').classList.remove('open');
   toast('Backup restored.');
 });
@@ -1063,7 +1065,8 @@ $('edBlock').addEventListener('click', () => {
 });
 $('navDash').addEventListener('click', () => { if (location.hash) history.pushState(null, '', location.pathname); route(); });
 $('navCal').addEventListener('click', () => { location.hash = 'calendar'; });
-$('sum').addEventListener('click', e => { if (e.target.id === 'gapLink') { CV.view = innerWidth < 700 ? 'day' : 'week'; CV.date = todayD(); location.hash = 'calendar'; route(); } });
+$('navRfg').addEventListener('click', () => { location.hash = 'rosamond'; });
+$('sum').addEventListener('click', e => { if (e.target.id === 'rfLink') { RFV.status = 'open'; RFV.group = 'due'; rfSaveView(); location.hash = 'rosamond'; return; } if (e.target.id === 'gapLink') { CV.view = innerWidth < 700 ? 'day' : 'week'; CV.date = todayD(); location.hash = 'calendar'; route(); } });
 $('expandCal').addEventListener('click', () => { location.hash = 'calendar'; });
 window.addEventListener('hashchange', route);
 let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => { if (!$('calView').hidden && CV.view !== 'month') { CV.keepScroll = true; renderCal(); } }, 150); });
@@ -1124,17 +1127,185 @@ $('areaSave').addEventListener('click', async () => {
 $('signOut').addEventListener('click', async () => { await sb.auth.signOut(); try { localStorage.clear(); } catch {} location.reload(); });
 $('refresh').addEventListener('click', () => { refreshCalendars(); if (!$('calView').hidden) { CV.store = {}; CV.keepScroll = true; cvLoad(true); } });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeEditor(); $('setOv').classList.remove('open'); $('evOv').classList.remove('open'); $('neOv').classList.remove('open'); $('ftOv').classList.remove('open'); closePrayer(); }
+  if (e.key === 'Escape') { closeEditor(); $('setOv').classList.remove('open'); $('evOv').classList.remove('open'); $('neOv').classList.remove('open'); $('ftOv').classList.remove('open'); closePrayer(); closeRf(); }
   if (!$('calView').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !e.metaKey && !e.ctrlKey && !document.querySelector('.ov.open')) {
     if (e.key === 'ArrowLeft') cvStep(-1); else if (e.key === 'ArrowRight') cvStep(1); else if (e.key === 't') cvGo(null, todayD()); else if (e.key === 'd') cvGo('day'); else if (e.key === 'w') cvGo('week'); else if (e.key === 'm') cvGo('month');
   }
-  if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('app').hidden) { e.preventDefault(); $('q').focus(); }
+  if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('app').hidden) { e.preventDefault(); ($('rfgView').hidden ? $('q') : $('rfQ')).focus(); }
 });
-for (const ov of ['edOv', 'setOv', 'evOv', 'neOv', 'ftOv', 'prOv']) $(ov).addEventListener('click', e => { if (e.target.id === ov) { $(ov).classList.remove('open'); if (ov === 'edOv') editing = null; } });
+for (const ov of ['edOv', 'setOv', 'evOv', 'neOv', 'ftOv', 'prOv', 'rfOv']) $(ov).addEventListener('click', e => { if (e.target.id === ov) { $(ov).classList.remove('open'); if (ov === 'edOv') editing = null; } });
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault(); $('lgErr').hidden = true;
   const { error } = await sb.auth.signInWithPassword({ email: $('lgEmail').value.trim(), password: $('lgPass').value });
   if (error) { $('lgErr').textContent = error.message; $('lgErr').hidden = false; }
+});
+
+/* ---------- Rosamond Financial Group tracker ---------- */
+// Kept in its own table (client_tasks, client = 'rfg') so the regular to-dos stay simple.
+const RF_CLIENT = 'rfg';
+const RF_STATUS = { todo: 'Not started', doing: 'In progress', waiting: 'Waiting', done: 'Done' };
+const RF_PRI = { 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' };
+const RF_CATS = ['Eclipse setup', 'Models', 'Trading', 'Rebalancing', 'Reporting', 'Billing', 'Data and integrations', 'Training'];
+S.rf = []; S.rfState = 'loading';
+const RFV = Object.assign({ status: 'open', cat: '', pri: '', group: 'status', q: '' }, cache.get('rfView') || {}, { q: '' });
+const rfFromRow = r => ({ id: r.id, title: r.title, status: RF_STATUS[r.status] ? r.status : 'todo', pri: [1, 2, 3, 4].includes(+r.priority) ? +r.priority : 3, due: r.due || null, cat: r.category || '', req: r.requested_by || '', owner: r.owner || '', notes: r.notes || '', checks: Array.isArray(r.checklist) ? r.checklist.filter(c => c && typeof c.t === 'string').map(c => ({ id: String(c.id || crypto.randomUUID()), t: c.t, done: !!c.done })) : [], created: r.created_at ? Date.parse(r.created_at) : Date.now(), updated: r.updated_at ? Date.parse(r.updated_at) : Date.now(), doneAt: r.done_at ? Date.parse(r.done_at) : null });
+const rfToRow = v => ({ id: v.id, client: RF_CLIENT, title: v.title, status: v.status, priority: v.pri, due: v.due || null, category: v.cat, requested_by: v.req, owner: v.owner, notes: v.notes, checklist: v.checks, updated_at: new Date().toISOString(), done_at: v.doneAt ? new Date(v.doneAt).toISOString() : null });
+const rfOpen = () => S.rf.filter(v => v.status !== 'done');
+async function loadRf() {
+  const { data, error } = await sb.from('client_tasks').select('*').eq('client', RF_CLIENT).order('created_at');
+  if (error) { S.rfState = /client_tasks|PGRST205|42P01|schema cache|does not exist/i.test(error.message + ' ' + error.code) ? 'missing' : 'error'; renderRf(); return; }
+  S.rf = data.map(rfFromRow); S.rfState = 'ready'; cache.set('rf', S.rf); renderRf(); renderHeader();
+}
+function rfChanged() { cache.set('rf', S.rf); renderRf(); renderHeader(); }
+function rfSave(v, before) {
+  const i = S.rf.findIndex(x => x.id === v.id); if (i >= 0) S.rf[i] = v; else S.rf.push(v);
+  rfChanged();
+  sb.from('client_tasks').upsert(rfToRow(v)).then(({ error }) => {
+    if (!error) return;
+    if (before) { const j = S.rf.findIndex(x => x.id === v.id); if (j >= 0) S.rf[j] = before; } else S.rf = S.rf.filter(x => x.id !== v.id);
+    rfChanged(); banner(/client_tasks|schema cache/i.test(error.message) ? 'The Rosamond tracker needs its one-time Supabase setup (see the setup notes).' : 'Could not save: ' + error.message);
+  });
+}
+function rfDelete(id) {
+  const v = S.rf.find(x => x.id === id); if (!v) return;
+  S.rf = S.rf.filter(x => x.id !== id); rfChanged();
+  sb.from('client_tasks').delete().eq('id', id).then(({ error }) => { if (error) { S.rf.push(v); rfChanged(); banner('Could not delete: ' + error.message); } });
+  toast('Task deleted.', () => rfSave({ ...v }));
+}
+function rfSetStatus(v, status) {
+  const before = { ...v };
+  const next = { ...v, status, doneAt: status === 'done' ? (v.doneAt || Date.now()) : null };
+  rfSave(next, before);
+  if (status === 'done' && before.status !== 'done') toast('Marked done.', () => rfSave(before, next));
+}
+function rfParse(raw) {
+  let words = raw.trim().split(/\s+/), pri = null, cat = null;
+  words = words.filter(w => {
+    if (w === '!!') { pri = 1; return false; }
+    if (w === '!') { pri = pri || 2; return false; }
+    if (/^#\S+/.test(w)) { const k = w.slice(1).toLowerCase(); const all = rfCats(); cat = all.find(c => c.toLowerCase().replace(/\s+/g, '').startsWith(k)) || w.slice(1).replace(/[-_]/g, ' '); return false; }
+    return true;
+  });
+  const p = parseQuick(words.join(' ')); // reuses the to-do date words (today, fri, 1/15)
+  return { title: p.title, pri, cat, due: p.due };
+}
+const rfCats = () => [...new Set([...S.rf.map(v => v.cat).filter(Boolean), ...RF_CATS])].sort((a, b) => a.localeCompare(b));
+function rfDueInfo(v) {
+  if (!v.due) return { cls: 'none', txt: 'No date' };
+  const late = v.status !== 'done' && v.due < todayK();
+  if (!late) return { cls: '', txt: dueLabel(v.due) };
+  const n = Math.round((todayD() - fromKey(v.due)) / 864e5), d = fromKey(v.due);
+  return { cls: 'late', txt: n === 1 ? 'Yesterday' : `${MO[d.getMonth()]} ${d.getDate()} · ${n}d late` };
+}
+function rfRow(v) {
+  const d = rfDueInfo(v), n = v.checks.length, ok = v.checks.filter(c => c.done).length;
+  const meta = [v.cat ? `<span>${esc(v.cat)}</span>` : '', v.status === 'waiting' && v.owner ? `<span class="flag">Waiting on ${esc(v.owner)}</span>` : v.owner && !/^(me|myself|brian)$/i.test(v.owner) ? `<span>${esc(v.owner)} has it</span>` : '', v.req ? `<span>From ${esc(v.req)}</span>` : '', n ? `<span class="ck">&#10003; ${ok}/${n}</span>` : '', v.notes ? `<span>${esc(v.notes.split('\n')[0].slice(0, 70))}</span>` : ''].filter(Boolean).join('');
+  const opts = Object.entries(RF_STATUS).map(([k, t]) => `<option value="${k}"${k === v.status ? ' selected' : ''}>${t}</option>`).join('');
+  return `<li class="rfr p${v.pri}${v.status === 'done' ? ' done' : ''}" data-id="${esc(v.id)}"><button class="chk" type="button" data-act="rfdone" aria-label="${v.status === 'done' ? 'Mark not done' : 'Mark done'}: ${esc(v.title)}"></button><span class="pp p${v.pri}">${RF_PRI[v.pri]}</span><div class="tb"><div class="tt">${esc(v.title)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><span class="stw"><select class="st ${v.status}" data-act="rfst" aria-label="Status: ${esc(v.title)}">${opts}</select></span><span class="rd ${d.cls}">${esc(d.txt)}</span></li>`;
+}
+function renderRfStatus() {
+  const all = S.rf.filter(rfMatch(true)), c = s => all.filter(v => s === 'open' ? v.status !== 'done' : s === 'all' ? true : v.status === s).length;
+  const list = [['open', 'Open'], ['todo', 'Not started'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done'], ['all', 'All']];
+  $('rfStatus').innerHTML = list.map(([k, t]) => `<button class="chip" type="button" data-s="${k}" aria-pressed="${RFV.status === k}">${t} <span class="n">${c(k)}</span></button>`).join('');
+}
+const rfMatch = skipStatus => v => {
+  if (!skipStatus) { if (RFV.status === 'open' ? v.status === 'done' : RFV.status !== 'all' && v.status !== RFV.status) return false; }
+  if (RFV.cat && (RFV.cat === '-' ? v.cat : v.cat !== RFV.cat)) return false;
+  if (RFV.pri && v.pri > +RFV.pri) return false;
+  const q = RFV.q.toLowerCase();
+  return !q || [v.title, v.notes, v.cat, v.req, v.owner, ...v.checks.map(c => c.t)].join(' ').toLowerCase().includes(q);
+};
+function renderRf() {
+  const el = $('rfList'); if (!el) return;
+  const tk = todayK(), wk = keyOf(addDays(todayD(), 7)), open = rfOpen();
+  const late = open.filter(v => v.due && v.due < tk).length, wkN = open.filter(v => v.due && v.due >= tk && v.due <= wk).length, wait = open.filter(v => v.status === 'waiting').length, urg = open.filter(v => v.pri === 1).length;
+  $('rfStats').innerHTML = [`<b>${open.length}</b> open`, late ? `<b class="late">${late} overdue</b>` : '', `<b>${wkN}</b> due in the next 7 days`, urg ? `<b class="late">${urg} urgent</b>` : '', wait ? `<b>${wait}</b> waiting on someone` : ''].filter(Boolean).join(' · ');
+  // category filter and suggestions
+  const cats = rfCats(), used = new Set(S.rf.map(v => v.cat).filter(Boolean));
+  if (RFV.cat && RFV.cat !== '-' && !used.has(RFV.cat)) RFV.cat = '';
+  $('rfCat').innerHTML = `<option value="">All</option>${[...used].sort().map(c => `<option${c === RFV.cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}${S.rf.some(v => !v.cat) ? `<option value="-"${RFV.cat === '-' ? ' selected' : ''}>No category</option>` : ''}`;
+  $('rfCats').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
+  $('rfPeople').innerHTML = [...new Set(['Me', ...S.rf.flatMap(v => [v.req, v.owner]).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join('');
+  $('rfPri').value = RFV.pri; $('rfGroup').value = RFV.group;
+  renderRfStatus();
+  if (S.rfState === 'missing') { el.innerHTML = '<div class="empty"><p>One-time setup: run the Rosamond tracker SQL in Supabase (it is at the end of supabase/schema.sql), then refresh.</p></div>'; return; }
+  if (S.rfState === 'loading' && !S.rf.length) { el.innerHTML = '<p class="note">Loading…</p>'; return; }
+  const rows = S.rf.filter(rfMatch(false));
+  const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999');
+  const sort = (a, b) => (a.status === 'done') - (b.status === 'done') || a.pri - b.pri || byDue(a, b) || a.created - b.created;
+  rows.sort(RFV.group === 'due' ? (a, b) => byDue(a, b) || a.pri - b.pri || a.created - b.created : sort);
+  let groups;
+  if (RFV.group === 'status') groups = Object.entries(RF_STATUS).map(([k, t]) => [k === 'waiting' ? 'Waiting on someone' : t, rows.filter(v => v.status === k)]);
+  else if (RFV.group === 'priority') groups = [1, 2, 3, 4].map(p => [RF_PRI[p], rows.filter(v => v.pri === p)]);
+  else if (RFV.group === 'category') groups = [...[...used].sort().map(c => [c, rows.filter(v => v.cat === c)]), ['No category', rows.filter(v => !v.cat)]];
+  else if (RFV.group === 'due') {
+    const nw = keyOf(addDays(todayD(), 14));
+    groups = [['Overdue', rows.filter(v => v.due && v.due < tk && v.status !== 'done')], ['Today', rows.filter(v => v.due === tk)], ['Next 7 days', rows.filter(v => v.due > tk && v.due <= wk)], ['Next 14 days', rows.filter(v => v.due > wk && v.due <= nw)], ['Later', rows.filter(v => v.due > nw)], ['Past', rows.filter(v => v.due && v.due < tk && v.status === 'done')], ['No due date', rows.filter(v => !v.due)]];
+  } else groups = [['', rows]];
+  groups = groups.filter(g => g[1].length);
+  // in Open view, done tasks are folded away at the bottom
+  const doneAll = RFV.status === 'open' ? S.rf.filter(v => v.status === 'done' && rfMatch(true)(v)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)) : [];
+  let html = groups.map(([t, l]) => `<div class="grp${t === 'Overdue' ? ' over' : ''}">${t ? `<h3>${esc(t)} <span class="n">${l.length}</span></h3>` : ''}<ul class="rft">${l.map(rfRow).join('')}</ul></div>`).join('');
+  if (!rows.length) html = `<div class="empty grp"><p>${!S.rf.length ? 'No Rosamond tasks yet. Type one above and press Enter. Set the priority and due date as you add it, or click a task later for status, category, who asked, a checklist and notes.' : RFV.q || RFV.cat || RFV.pri ? 'No tasks match these filters.' : 'Nothing here.'}</p></div>`;
+  if (doneAll.length) html += `<details class="done"><summary>Done (${doneAll.length})</summary><ul class="rft">${doneAll.slice(0, 100).map(rfRow).join('')}</ul></details>`;
+  const wasOpen = el.querySelector('details.done')?.open;
+  el.innerHTML = html;
+  if (wasOpen) el.querySelector('details.done').open = true;
+}
+const rfSaveView = () => cache.set('rfView', { status: RFV.status, cat: RFV.cat, pri: RFV.pri, group: RFV.group });
+$('rfStatus').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; RFV.status = b.dataset.s; rfSaveView(); renderRf(); });
+$('rfCat').addEventListener('change', e => { RFV.cat = e.target.value; rfSaveView(); renderRf(); });
+$('rfPri').addEventListener('change', e => { RFV.pri = e.target.value; rfSaveView(); renderRf(); });
+$('rfGroup').addEventListener('change', e => { RFV.group = e.target.value; rfSaveView(); renderRf(); });
+$('rfSearch').addEventListener('input', e => { RFV.q = e.target.value; renderRf(); });
+$('rfAdd').addEventListener('submit', e => {
+  e.preventDefault();
+  const raw = $('rfQ').value.trim(); if (!raw) return;
+  const p = rfParse(raw); if (!p.title) return;
+  rfSave({ id: crypto.randomUUID(), title: p.title, status: 'todo', pri: p.pri || +$('rfQPri').value, due: p.due || $('rfQDue').value || null, cat: p.cat || $('rfQCat').value.trim(), req: '', owner: '', notes: '', checks: [], created: Date.now(), updated: Date.now(), doneAt: null });
+  $('rfQ').value = ''; $('rfQDue').value = ''; $('rfQ').focus();
+});
+$('rfList').addEventListener('change', e => {
+  const s = e.target.closest('[data-act=rfst]'); if (!s) return;
+  const v = S.rf.find(x => x.id === s.closest('.rfr').dataset.id); if (v) rfSetStatus(v, s.value);
+});
+$('rfList').addEventListener('click', e => {
+  if (e.target.closest('select')) return;
+  const li = e.target.closest('.rfr'); if (!li) return;
+  const v = S.rf.find(x => x.id === li.dataset.id); if (!v) return;
+  if (e.target.closest('[data-act=rfdone]')) { rfSetStatus(v, v.status === 'done' ? 'todo' : 'done'); return; }
+  openRf(v.id);
+});
+let rfEditing = null, rfChecks = [];
+function renderRfChecks() {
+  $('rfChecks').innerHTML = rfChecks.map((c, i) => `<li class="${c.done ? 'ok' : ''}"><input type="checkbox" data-i="${i}"${c.done ? ' checked' : ''} aria-label="Done: ${esc(c.t)}"><span>${esc(c.t)}</span><button type="button" data-rm="${i}" aria-label="Remove step: ${esc(c.t)}">&times;</button></li>`).join('');
+}
+function rfOwnLabel() { $('rfOwnLab').textContent = $('rfEdStatus').value === 'waiting' ? 'Waiting on' : 'Who has it'; }
+function openRf(id) {
+  const v = S.rf.find(x => x.id === id); if (!v) return; rfEditing = id;
+  $('rfTitle').value = v.title; $('rfEdStatus').value = v.status; $('rfEdPri').value = String(v.pri); $('rfEdDue').value = v.due || '';
+  $('rfEdCat').value = v.cat; $('rfEdReq').value = v.req; $('rfEdOwner').value = v.owner; $('rfEdNotes').value = v.notes;
+  rfChecks = v.checks.map(c => ({ ...c })); renderRfChecks(); $('rfChkNew').value = ''; rfOwnLabel();
+  const f = ms => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  $('rfEdMeta').textContent = `Added ${f(v.created)}.` + (v.doneAt ? ` Done ${f(v.doneAt)}.` : v.updated - v.created > 6e4 ? ` Last changed ${f(v.updated)}.` : '');
+  $('rfOv').classList.add('open'); setTimeout(() => $('rfTitle').focus(), 0);
+}
+function closeRf() { $('rfOv').classList.remove('open'); rfEditing = null; }
+function rfAddCheck() { const t = $('rfChkNew').value.trim(); if (!t) return; rfChecks.push({ id: crypto.randomUUID(), t, done: false }); $('rfChkNew').value = ''; renderRfChecks(); $('rfChkNew').focus(); }
+$('rfEdStatus').addEventListener('change', rfOwnLabel);
+$('rfChkAdd').addEventListener('click', rfAddCheck);
+$('rfChkNew').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); rfAddCheck(); } });
+$('rfChecks').addEventListener('change', e => { const i = e.target.dataset.i; if (i != null) { rfChecks[i].done = e.target.checked; renderRfChecks(); } });
+$('rfChecks').addEventListener('click', e => { const i = e.target.closest('[data-rm]')?.dataset.rm; if (i != null) { rfChecks.splice(+i, 1); renderRfChecks(); } });
+$('rfCancel').addEventListener('click', closeRf);
+$('rfDel').addEventListener('click', () => { const id = rfEditing; closeRf(); rfDelete(id); });
+$('rfEdForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = S.rf.find(x => x.id === rfEditing); if (!v) return;
+  if ($('rfChkNew').value.trim()) rfAddCheck(); // a typed step that wasn't added yet
+  const status = $('rfEdStatus').value;
+  const next = { ...v, title: $('rfTitle').value.trim() || v.title, status, pri: +$('rfEdPri').value, due: $('rfEdDue').value || null, cat: $('rfEdCat').value.trim(), req: $('rfEdReq').value.trim(), owner: $('rfEdOwner').value.trim(), notes: $('rfEdNotes').value.trim(), checks: rfChecks, updated: Date.now(), doneAt: status === 'done' ? (v.doneAt || Date.now()) : null };
+  closeRf(); rfSave(next, { ...v });
 });
 
 /* ---------- boot ---------- */
@@ -1156,8 +1327,10 @@ async function start(session) {
   renderAll();
   route();
   S.prayers = cache.get('prayers') || []; if (S.prayers.length) S.prState = 'cached';
+  S.rf = cache.get('rf') || []; if (S.rf.length) S.rfState = 'cached';
+  renderRf(); renderHeader();
   loadVotd();
-  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers()]);
+  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers(), loadRf()]);
   rebuildEvents();
   renderAll();
   if (!$('calView').hidden) cvLoad();
@@ -1170,16 +1343,20 @@ async function start(session) {
     if (p.eventType === 'DELETE') S.prayers = S.prayers.filter(v => v.id !== p.old.id);
     else { const v = prFromRow(p.new), i = S.prayers.findIndex(x => x.id === v.id); if (i >= 0) S.prayers[i] = { ...v, prevLast: S.prayers[i].prevLast }; else S.prayers.push(v); }
     cache.set('prayers', S.prayers); renderPrayers();
+  }).on('postgres_changes', { event: '*', schema: 'public', table: 'client_tasks' }, p => {
+    if (p.eventType === 'DELETE') S.rf = S.rf.filter(v => v.id !== p.old.id);
+    else if (p.new.client === RF_CLIENT) { const v = rfFromRow(p.new), i = S.rf.findIndex(x => x.id === v.id); if (i >= 0) S.rf[i] = v; else S.rf.push(v); }
+    rfChanged();
   }).on('postgres_changes', { event: '*', schema: 'public', table: 'personal_events' }, p => {
     if (p.eventType === 'DELETE') S.pev = S.pev.filter(v => v.id !== p.old.id);
     else { const v = pevFromRow(p.new), i = S.pev.findIndex(x => x.id === v.id); if (i >= 0) S.pev[i] = v; else S.pev.push(v); }
     personalChanged();
   }).subscribe();
-  setInterval(() => { renderHeader(); renderAgenda(); renderCal(); }, 60000);
+  setInterval(() => { renderHeader(); renderAgenda(); renderCal(); if (!$('rfgView').hidden && !document.querySelector('#rfgView select:focus')) renderRf(); }, 60000);
   setInterval(() => refreshCalendars(), 15 * 60000);
   let lastDay = todayK();
   setInterval(() => { if (todayK() !== lastDay) { lastDay = todayK(); refreshCalendars(); loadVotd(); } }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadTasks(); loadPrayers(); loadPersonal().then(personalChanged); if (Date.now() - (S.calAt || 0) > 5 * 60000) refreshCalendars(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadTasks(); loadPrayers(); loadRf(); loadPersonal().then(personalChanged); if (Date.now() - (S.calAt || 0) > 5 * 60000) refreshCalendars(); } });
 }
 
 (async () => {

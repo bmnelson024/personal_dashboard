@@ -42,7 +42,7 @@
       <p class="vref"><span id="vtRef"></span> <a id="vtLink" href="https://www.bible.com/verse-of-the-day" target="_blank" rel="noopener">Read on Bible.com</a></p>
     </section>
     <div class="tools">
-      <div class="seg" role="tablist" aria-label="View"><button class="chip" type="button" id="navDash" aria-pressed="true">Dashboard</button><button class="chip" type="button" id="navCal" aria-pressed="false">Calendar</button></div>
+      <div class="seg" role="tablist" aria-label="View"><button class="chip" type="button" id="navDash" aria-pressed="true">Dashboard</button><button class="chip" type="button" id="navCal" aria-pressed="false">Calendar</button><button class="chip" type="button" id="navRfg" aria-pressed="false">Rosamond</button></div>
       <button class="btn" id="refresh" type="button">Refresh calendars</button>
       <button class="btn" id="openSettings" type="button">Settings</button>
     </div>
@@ -102,6 +102,57 @@
   <div class="hrs" id="cHours" aria-label="Meeting hours by calendar"></div>
   <div id="cBody"></div>
 </section>
+<section id="rfgView" hidden aria-labelledby="rfH">
+  <div class="rfhead">
+    <div><h2 id="rfH">Rosamond Financial Group</h2><p class="rfstats" id="rfStats"></p></div>
+  </div>
+  <form class="add rfadd" id="rfAdd" autocomplete="off">
+    <input type="text" id="rfQ" placeholder="Add a task…  (press N)" aria-label="New Rosamond task">
+    <select id="rfQPri" aria-label="Priority"><option value="1">Urgent</option><option value="2">High</option><option value="3" selected>Medium</option><option value="4">Low</option></select>
+    <input type="date" id="rfQDue" aria-label="Due date">
+    <input type="text" id="rfQCat" list="rfCats" placeholder="Category" aria-label="Category">
+    <button class="btn pri" type="submit">Add</button>
+  </form>
+  <p class="hint">Shortcuts while typing: <b>!!</b> urgent, <b>!</b> high, <b>#trading</b> sets the category, and ending with <b>today</b>, <b>tomorrow</b>, <b>fri</b> or <b>1/15</b> sets the due date.</p>
+  <div class="rftool">
+    <div class="chips" id="rfStatus" role="toolbar" aria-label="Filter by status"></div>
+    <div class="rfsel">
+      <label>Category <select id="rfCat"></select></label>
+      <label>Priority <select id="rfPri"><option value="">Any</option><option value="1">Urgent</option><option value="2">High and up</option><option value="3">Medium and up</option></select></label>
+      <label>Group by <select id="rfGroup"><option value="status">Status</option><option value="priority">Priority</option><option value="due">Due date</option><option value="category">Category</option><option value="none">Nothing</option></select></label>
+      <input type="search" id="rfSearch" placeholder="Search" aria-label="Search Rosamond tasks">
+    </div>
+  </div>
+  <div id="rfList"></div>
+  <datalist id="rfCats"></datalist>
+  <datalist id="rfPeople"></datalist>
+</section>
+</div>
+
+<div class="ov" id="rfOv" role="dialog" aria-modal="true" aria-labelledby="rfEdH">
+  <form class="dlg" id="rfEdForm">
+    <h2 id="rfEdH">Rosamond task</h2>
+    <label class="fld">Task<input type="text" id="rfTitle" required></label>
+    <div class="row2">
+      <label class="fld">Status<select id="rfEdStatus"><option value="todo">Not started</option><option value="doing">In progress</option><option value="waiting">Waiting on someone</option><option value="done">Done</option></select></label>
+      <label class="fld">Priority<select id="rfEdPri"><option value="1">Urgent</option><option value="2">High</option><option value="3">Medium</option><option value="4">Low</option></select></label>
+    </div>
+    <div class="row2">
+      <label class="fld">Due<input type="date" id="rfEdDue"></label>
+      <label class="fld">Category<input type="text" id="rfEdCat" list="rfCats" placeholder="e.g. Trading, Models, Billing"></label>
+    </div>
+    <div class="row2">
+      <label class="fld">Requested by<input type="text" id="rfEdReq" list="rfPeople" placeholder="Who at Rosamond asked"></label>
+      <label class="fld"><span id="rfOwnLab">Who has it</span><input type="text" id="rfEdOwner" list="rfPeople" placeholder="Me, or who you're waiting on"></label>
+    </div>
+    <div class="fld">Checklist
+      <ul class="rfchk" id="rfChecks"></ul>
+      <div class="rfchkadd"><input type="text" id="rfChkNew" placeholder="Add a step, press Enter" aria-label="New checklist step"><button class="btn" type="button" id="rfChkAdd">Add step</button></div>
+    </div>
+    <label class="fld">Notes<textarea id="rfEdNotes" placeholder="Details, links, account numbers to look at, what was agreed"></textarea></label>
+    <p class="note" id="rfEdMeta"></p>
+    <div class="acts"><button class="btn warn" type="button" id="rfDel">Delete</button><span class="sp"></span><button class="btn" type="button" id="rfCancel">Cancel</button><button class="btn pri" type="submit">Save</button></div>
+  </form>
 </div>
 
 <div class="ov" id="prOv" role="dialog" aria-modal="true" aria-labelledby="prEdH">
