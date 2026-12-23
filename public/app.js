@@ -1269,7 +1269,7 @@ $('rfAdd').addEventListener('submit', e => {
   const raw = $('rfQ').value.trim(); if (!raw) return;
   const p = rfParse(raw); if (!p.title) return;
   rfSave({ id: crypto.randomUUID(), title: p.title, status: 'todo', pri: p.pri || +$('rfQPri').value, due: p.due || $('rfQDue').value || null, cat: p.cat || $('rfQCat').value.trim(), req: '', owner: '', pid: p.pid, aid: p.aid, notes: '', checks: [], created: Date.now(), updated: Date.now(), doneAt: null });
-  $('rfQ').value = ''; $('rfQDue').value = ''; $('rfQ').focus();
+  $('rfQ').value = ''; $('rfQDue').value = ''; $('rfQPri').value = '3'; $('rfQCat').value = ''; $('rfQ').focus();
 });
 $('rfList').addEventListener('change', e => {
   const c = e.target.closest('[data-act=rfcat]');
