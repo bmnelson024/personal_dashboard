@@ -105,6 +105,7 @@
 <section id="rfgView" hidden aria-labelledby="rfH">
   <div class="rfhead">
     <div><h2 id="rfH">Rosamond Financial Group</h2><p class="rfstats" id="rfStats"></p></div>
+    <button class="btn" type="button" id="rfExport">Export</button>
   </div>
   <form class="add rfadd" id="rfAdd" autocomplete="off">
     <input type="text" id="rfQ" placeholder="Add a task…  (press N)" aria-label="New Rosamond task">
@@ -156,6 +157,28 @@
     <label class="fld">Notes<textarea id="rfEdNotes" placeholder="Details, links, account numbers to look at, what was agreed"></textarea></label>
     <p class="note" id="rfEdMeta"></p>
     <div class="acts"><button class="btn warn" type="button" id="rfDel">Delete</button><span class="sp"></span><button class="btn" type="button" id="rfCancel">Cancel</button><button class="btn pri" type="submit">Save</button></div>
+  </form>
+</div>
+
+<div class="ov" id="rxOv" role="dialog" aria-modal="true" aria-labelledby="rxH">
+  <form class="dlg" id="rxForm">
+    <h2 id="rxH">Export for Rosamond</h2>
+    <div class="fld">Format
+      <div class="daypick rxfmt" role="radiogroup" aria-label="Format">
+        <label><input type="radio" name="rxFmt" value="pdf" checked><span>PDF report</span></label>
+        <label><input type="radio" name="rxFmt" value="xlsx"><span>Excel spreadsheet</span></label>
+      </div>
+    </div>
+    <div class="row2">
+      <label class="fld">Report title<input type="text" id="rxTitle" placeholder="Open Items"></label>
+      <label class="fld">Prepared by<input type="text" id="rxBy" placeholder="Your name and firm"></label>
+    </div>
+    <p class="help" id="rxWhat"></p>
+    <label class="chkl" id="rxRecentL"><input type="checkbox" id="rxRecent"> Add tasks completed in the last 30 days</label>
+    <label class="chkl"><input type="checkbox" id="rxChecks"> Include checklist steps</label>
+    <label class="chkl"><input type="checkbox" id="rxNotes"> Include notes <span class="note">(leave off if they have internal details)</span></label>
+    <p class="note" id="rxHint"></p>
+    <div class="acts"><span class="sp"></span><button class="btn" type="button" id="rxCancel">Cancel</button><button class="btn pri" type="submit" id="rxGo">Export</button></div>
   </form>
 </div>
 
@@ -292,6 +315,8 @@
 </div>
 
 <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastUndo">Undo</button></div>
+
+<div id="rfPrint" aria-hidden="true"></div>
 
 <script type="module" src="/app.js"></script>
 </body>

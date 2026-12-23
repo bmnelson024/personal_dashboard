@@ -271,7 +271,7 @@ ul.prs{list-style:none;margin:10px 0 0;padding:0}
 .votd.verr .vref{color:var(--red)}
 /* Rosamond tracker */
 #rfgView{padding:20px 0 48px}
-.rfhead{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.rfhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .rfhead h2{font-size:30px;margin:0}
 .rfstats{margin:4px 0 0;color:var(--mute);font-size:15px}
 .rfstats b{color:var(--ink);font-weight:600}.rfstats .late{color:var(--red)}
@@ -314,3 +314,50 @@ ul.rft{list-style:none;margin:0;padding:0}
 .rfr select.ct.none{color:var(--mute)}
 .rfr .rd.today{font-weight:600}
 @media(max-width:1100px) and (min-width:701px){.rfr{grid-template-columns:44px 5.6em minmax(0,1fr) 9em 8.5em 7.5em}}
+.rxfmt{margin:2px 0 0}.rxfmt span{font-weight:500}
+#rxWhat{margin:4px 0 8px}
+/* Rosamond printable report (PDF) */
+#rfPrint{display:none}
+@media print{
+  @page{size:letter;margin:0.55in 0.5in 0.6in}
+  html,body{background:#fff!important;color:#121212!important;color-scheme:light}
+  body>*:not(#rfPrint){display:none!important}
+  #rfPrint{display:block;font:10pt/1.4 Inter,system-ui,sans-serif;color:#121212;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .rp-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-bottom:2px solid #121212;padding-bottom:10px}
+  .rp-kicker{font-size:9pt;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#2e6f8e}
+  .rp-head h1{font:600 24pt/1.1 "Source Serif 4",Georgia,serif;margin:4px 0 2px;letter-spacing:-.01em;color:#121212}
+  .rp-head p{margin:0;color:#5b6670;font-size:10pt}
+  .rp-by{text-align:right;font-size:9pt;color:#5b6670;line-height:1.35}.rp-by b{color:#121212;font-weight:600;font-size:10pt}
+  .rp-sum{display:flex;flex-wrap:wrap;gap:0;margin:14px 0 16px;border:1px solid #d5dde2;border-radius:6px;overflow:hidden}
+  .rp-sum div{flex:1 1 0;padding:8px 12px;border-left:1px solid #d5dde2;background:#f4f7f9;min-width:0}
+  .rp-sum div:first-child{border-left:0}
+  .rp-sum b{display:block;font:600 18pt/1.1 "Source Serif 4",Georgia,serif;color:#121212}
+  .rp-sum span{font-size:8.5pt;color:#5b6670}
+  .rp-sum .hot b{color:#c40f09}
+  .rp-tab{width:100%;border-collapse:collapse}
+  .rp-tab thead th{text-align:left;font-size:8.5pt;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#5b6670;padding:0 8px 6px;border-bottom:1px solid #121212}
+  .rp-tab th:first-child,.rp-tab td:first-child{width:72px;padding-left:0}
+  .rp-tab th:nth-child(3),.rp-tab td:nth-child(3){width:96px}
+  .rp-tab th:nth-child(4),.rp-tab td:nth-child(4){width:110px}
+  .rp-tab th:nth-child(5),.rp-tab td:nth-child(5){width:78px;text-align:right;padding-right:0}
+  .rp-tab td{padding:7px 8px;border-bottom:1px solid #d5dde2;vertical-align:top}
+  .rp-tab tbody tr{break-inside:avoid}
+  .rp-g th{text-align:left;padding:14px 0 5px;font:600 12pt "Source Serif 4",Georgia,serif;color:#121212;border-bottom:1px solid #d5dde2}
+  .rp-g th span{font:500 9pt Inter,sans-serif;color:#5b6670;margin-left:4px}
+  .rp-g{break-after:avoid}
+  .rp-t{font-weight:600;font-size:10pt}
+  .rp-sub{font-size:8.5pt;color:#5b6670;margin-top:1px}.rp-sub i{font-style:normal;margin:0 6px;color:#a3adb4}
+  .rp-steps{margin:4px 0 0;padding:0;list-style:none;font-size:8.5pt}
+  .rp-steps li{padding-left:16px;position:relative}
+  .rp-steps li::before{content:"";position:absolute;left:1px;top:3px;width:8px;height:8px;border:1px solid #8a949c;border-radius:2px}
+  .rp-steps li.ok{color:#8a949c;text-decoration:line-through}.rp-steps li.ok::before{background:#2e6f8e;border-color:#2e6f8e}
+  .rp-notes{font-size:8.5pt;color:#38434b;margin-top:4px;padding-left:8px;border-left:2px solid #d5dde2}
+  .rp-pri{display:inline-block;font-size:8pt;font-weight:600;padding:1px 7px;border-radius:9px;border:1px solid #d5dde2;white-space:nowrap}
+  .rp-pri.p1{background:#e3120b;border-color:#e3120b;color:#fff}
+  .rp-pri.p2{border-color:#e3120b;color:#c40f09}
+  .rp-pri.p4{color:#8a949c;border-style:dashed}
+  .rp-st{font-size:9pt}.rp-st.s-doing{color:#2e6f8e;font-weight:600}.rp-st.s-waiting{color:#9a5410;font-weight:600}.rp-st.s-done{color:#8a949c}
+  .rp-due{white-space:nowrap;font-size:9pt}.rp-due.late{color:#c40f09;font-weight:600}.rp-due span{display:block;font-size:7.5pt;font-weight:500}
+  .rp-done .rp-t{color:#5b6670}
+  .rp-foot{margin-top:18px;padding-top:6px;border-top:1px solid #d5dde2;font-size:8pt;color:#8a949c}
+}

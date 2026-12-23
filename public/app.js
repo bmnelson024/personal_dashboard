@@ -1127,13 +1127,13 @@ $('areaSave').addEventListener('click', async () => {
 $('signOut').addEventListener('click', async () => { await sb.auth.signOut(); try { localStorage.clear(); } catch {} location.reload(); });
 $('refresh').addEventListener('click', () => { refreshCalendars(); if (!$('calView').hidden) { CV.store = {}; CV.keepScroll = true; cvLoad(true); } });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeEditor(); $('setOv').classList.remove('open'); $('evOv').classList.remove('open'); $('neOv').classList.remove('open'); $('ftOv').classList.remove('open'); closePrayer(); closeRf(); }
+  if (e.key === 'Escape') { closeEditor(); $('setOv').classList.remove('open'); $('evOv').classList.remove('open'); $('neOv').classList.remove('open'); $('ftOv').classList.remove('open'); closePrayer(); closeRf(); $('rxOv').classList.remove('open'); }
   if (!$('calView').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !e.metaKey && !e.ctrlKey && !document.querySelector('.ov.open')) {
     if (e.key === 'ArrowLeft') cvStep(-1); else if (e.key === 'ArrowRight') cvStep(1); else if (e.key === 't') cvGo(null, todayD()); else if (e.key === 'd') cvGo('day'); else if (e.key === 'w') cvGo('week'); else if (e.key === 'm') cvGo('month');
   }
   if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('app').hidden) { e.preventDefault(); ($('rfgView').hidden ? $('q') : $('rfQ')).focus(); }
 });
-for (const ov of ['edOv', 'setOv', 'evOv', 'neOv', 'ftOv', 'prOv', 'rfOv']) $(ov).addEventListener('click', e => { if (e.target.id === ov) { $(ov).classList.remove('open'); if (ov === 'edOv') editing = null; } });
+for (const ov of ['edOv', 'setOv', 'evOv', 'neOv', 'ftOv', 'prOv', 'rfOv', 'rxOv']) $(ov).addEventListener('click', e => { if (e.target.id === ov) { $(ov).classList.remove('open'); if (ov === 'edOv') editing = null; } });
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault(); $('lgErr').hidden = true;
   const { error } = await sb.auth.signInWithPassword({ email: $('lgEmail').value.trim(), password: $('lgPass').value });
@@ -1221,6 +1221,23 @@ const rfMatch = skipStatus => v => {
   const q = RFV.q.toLowerCase();
   return !q || [v.title, v.notes, v.cat, v.req, v.owner, v.pid, v.aid, ...v.checks.map(c => c.t)].join(' ').toLowerCase().includes(q);
 };
+// Sorts rows and splits them into the sections chosen in "Group by". Shared by the list and the export.
+function rfGroups(rows) {
+  const tk = todayK(), wk = keyOf(addDays(todayD(), 7));
+  const used = new Set(S.rf.map(v => v.cat).filter(Boolean));
+  const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999');
+  const sort = (a, b) => (a.status === 'done') - (b.status === 'done') || a.pri - b.pri || byDue(a, b) || a.created - b.created;
+  rows = [...rows].sort(RFV.group === 'due' ? (a, b) => byDue(a, b) || a.pri - b.pri || a.created - b.created : sort);
+  let groups;
+  if (RFV.group === 'status') groups = Object.entries(RF_STATUS).map(([k, t]) => [k === 'waiting' ? 'Waiting on someone' : t, rows.filter(v => v.status === k)]);
+  else if (RFV.group === 'priority') groups = [1, 2, 3, 4].map(p => [RF_PRI[p], rows.filter(v => v.pri === p)]);
+  else if (RFV.group === 'category') groups = [...[...used].sort().map(c => [c, rows.filter(v => v.cat === c)]), ['No category', rows.filter(v => !v.cat)]];
+  else if (RFV.group === 'due') {
+    const nw = keyOf(addDays(todayD(), 14));
+    groups = [['Overdue', rows.filter(v => v.due && v.due < tk && v.status !== 'done')], ['Today', rows.filter(v => v.due === tk)], ['Next 7 days', rows.filter(v => v.due > tk && v.due <= wk)], ['Next 14 days', rows.filter(v => v.due > wk && v.due <= nw)], ['Later', rows.filter(v => v.due > nw)], ['Past', rows.filter(v => v.due && v.due < tk && v.status === 'done')], ['No due date', rows.filter(v => !v.due)]];
+  } else groups = [['', rows]];
+  return groups.filter(g => g[1].length);
+}
 function renderRf() {
   const el = $('rfList'); if (!el) return;
   const tk = todayK(), wk = keyOf(addDays(todayD(), 7)), open = rfOpen();
@@ -1237,18 +1254,7 @@ function renderRf() {
   if (S.rfState === 'missing') { el.innerHTML = '<div class="empty"><p>One-time setup: run the Rosamond tracker SQL in Supabase (it is at the end of supabase/schema.sql), then refresh.</p></div>'; return; }
   if (S.rfState === 'loading' && !S.rf.length) { el.innerHTML = '<p class="note">Loading…</p>'; return; }
   const rows = S.rf.filter(rfMatch(false));
-  const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999');
-  const sort = (a, b) => (a.status === 'done') - (b.status === 'done') || a.pri - b.pri || byDue(a, b) || a.created - b.created;
-  rows.sort(RFV.group === 'due' ? (a, b) => byDue(a, b) || a.pri - b.pri || a.created - b.created : sort);
-  let groups;
-  if (RFV.group === 'status') groups = Object.entries(RF_STATUS).map(([k, t]) => [k === 'waiting' ? 'Waiting on someone' : t, rows.filter(v => v.status === k)]);
-  else if (RFV.group === 'priority') groups = [1, 2, 3, 4].map(p => [RF_PRI[p], rows.filter(v => v.pri === p)]);
-  else if (RFV.group === 'category') groups = [...[...used].sort().map(c => [c, rows.filter(v => v.cat === c)]), ['No category', rows.filter(v => !v.cat)]];
-  else if (RFV.group === 'due') {
-    const nw = keyOf(addDays(todayD(), 14));
-    groups = [['Overdue', rows.filter(v => v.due && v.due < tk && v.status !== 'done')], ['Today', rows.filter(v => v.due === tk)], ['Next 7 days', rows.filter(v => v.due > tk && v.due <= wk)], ['Next 14 days', rows.filter(v => v.due > wk && v.due <= nw)], ['Later', rows.filter(v => v.due > nw)], ['Past', rows.filter(v => v.due && v.due < tk && v.status === 'done')], ['No due date', rows.filter(v => !v.due)]];
-  } else groups = [['', rows]];
-  groups = groups.filter(g => g[1].length);
+  const groups = rfGroups(rows);
   // in Open view, done tasks are folded away at the bottom
   const doneAll = RFV.status === 'open' ? S.rf.filter(v => v.status === 'done' && rfMatch(true)(v)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)) : [];
   let html = groups.map(([t, l]) => `<div class="grp${t === 'Overdue' ? ' over' : ''}">${t ? `<h3>${esc(t)} <span class="n">${l.length}</span></h3>` : ''}<ul class="rft">${l.map(rfRow).join('')}</ul></div>`).join('');
@@ -1314,6 +1320,71 @@ $('rfEdForm').addEventListener('submit', e => {
   const status = $('rfEdStatus').value;
   const next = { ...v, title: $('rfTitle').value.trim() || v.title, status, pri: +$('rfEdPri').value, due: $('rfEdDue').value || null, cat: $('rfEdCat').value.trim(), req: $('rfEdReq').value.trim(), owner: $('rfEdOwner').value.trim(), pid: $('rfEdPid').value.trim(), aid: $('rfEdAid').value.trim(), notes: $('rfEdNotes').value.trim(), checks: rfChecks, updated: Date.now(), doneAt: status === 'done' ? (v.doneAt || Date.now()) : null };
   closeRf(); rfSave(next, { ...v });
+});
+
+/* ---------- Rosamond export (PDF report or Excel) ---------- */
+const RX = Object.assign({ fmt: 'pdf', title: 'Open Items', by: 'Brian Nelson, N6 Consulting', recent: true, checks: false, notes: false }, cache.get('rfExport') || {});
+const rxFilterText = () => {
+  const st = { open: 'open', todo: 'not started', doing: 'in progress', waiting: 'waiting', done: 'done', all: 'all' }[RFV.status];
+  const bits = [RFV.cat ? (RFV.cat === '-' ? 'no category' : RFV.cat) : '', RFV.pri ? RF_PRI[RFV.pri].toLowerCase() + (RFV.pri === '1' ? '' : ' and up') + ' priority' : '', RFV.q ? `matching "${RFV.q}"` : ''].filter(Boolean);
+  return { st, bits };
+};
+function rxRows() { return S.rf.filter(rfMatch(false)); }
+function rxRecentRows() {
+  const cut = Date.now() - 30 * 864e5;
+  return S.rf.filter(v => v.status === 'done' && v.doneAt && v.doneAt >= cut && rfMatch(true)(v)).sort((a, b) => b.doneAt - a.doneAt);
+}
+function openExport() {
+  $('rxTitle').value = RX.title; $('rxBy').value = RX.by; $('rxRecent').checked = RX.recent; $('rxChecks').checked = RX.checks; $('rxNotes').checked = RX.notes;
+  for (const r of document.querySelectorAll('input[name=rxFmt]')) r.checked = r.value === RX.fmt;
+  $('rxRecentL').hidden = RFV.status !== 'open';
+  const n = rxRows().length, { st, bits } = rxFilterText();
+  const grp = { status: 'status', priority: 'priority', due: 'due date', category: 'category', none: '' }[RFV.group];
+  $('rxWhat').innerHTML = `Includes the <b>${n}</b> ${st === 'all' ? '' : esc(st) + ' '}${n === 1 ? 'task' : 'tasks'}${bits.length ? ' (' + esc(bits.join(', ')) + ')' : ''} shown on screen${grp ? `, grouped by ${grp}` : ''}. Change the filters on the page first to export something different.`;
+  rxHint(); $('rxOv').classList.add('open');
+}
+function rxHint() {
+  const pdf = document.querySelector('input[name=rxFmt]:checked').value === 'pdf';
+  $('rxHint').textContent = pdf ? 'A print window opens. Set the destination to "Save as PDF". Turning off "Headers and footers" under More settings gives a cleaner page.' : 'Downloads an .xlsx file with a filter row, frozen headings and one row per task.';
+  $('rxGo').textContent = pdf ? 'Create PDF' : 'Download Excel';
+}
+function rxItem(v) {
+  const me = /^(me|myself|brian)$/i.test(v.owner || '');
+  const ok = v.checks.filter(c => c.done).length;
+  return { title: v.title, pri: v.pri, priLabel: RF_PRI[v.pri], status: v.status, statusLabel: v.status === 'waiting' && v.owner && !me ? `Waiting on ${v.owner}` : RF_STATUS[v.status], cat: v.cat, due: v.due, late: v.status !== 'done' && !!v.due && v.due < todayK(), pid: v.pid || '', aid: v.aid || '', req: v.req, checks: v.checks, checkN: v.checks.length, checkOk: ok, notes: v.notes, done: v.status === 'done', doneAt: v.doneAt ? keyOf(new Date(v.doneAt)) : '' };
+}
+function rxReport() {
+  const rows = rxRows(), recent = RFV.status === 'open' && RX.recent ? rxRecentRows() : [];
+  const groups = rfGroups(rows).map(([n, l]) => [n === 'Waiting on someone' ? 'Waiting' : n, l.map(rxItem)]);
+  const open = rows.filter(v => v.status !== 'done'), tk = todayK(), wk = keyOf(addDays(todayD(), 7));
+  const asOfLong = 'As of ' + new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const stats = [[open.length, 'Open'], [open.filter(v => v.pri === 1).length, 'Urgent', true], [open.filter(v => v.due && v.due < tk).length, 'Past due', true], [open.filter(v => v.due && v.due >= tk && v.due <= wk).length, 'Due in the next 7 days'], [open.filter(v => v.status === 'doing').length, 'In progress'], [open.filter(v => v.status === 'waiting').length, 'Waiting'], [recent.length + rows.filter(v => v.status === 'done').length, 'Completed' + (recent.length ? ' (30 days)' : '')]].filter(([n], i) => i === 0 || n > 0);
+  const client = 'Rosamond Financial Group', reportName = RX.title || 'Open Items';
+  return { client, reportName, title: client, subtitle: [reportName, asOfLong, RX.by ? 'Prepared by ' + RX.by : ''].filter(Boolean).join(' · '), summary: stats.map(([n, l]) => `${n} ${l.toLowerCase()}`).join(' · '), asOfLong, preparedBy: RX.by, stats, groups, recent: recent.map(rxItem), opts: { checks: RX.checks, notes: RX.notes } };
+}
+const rxFileName = ext => `Rosamond Financial Group - ${(RX.title || 'Open Items').replace(/[\\/:*?"<>|]+/g, '-')} - ${todayK()}.${ext}`;
+$('rfExport').addEventListener('click', openExport);
+for (const r of document.querySelectorAll('input[name=rxFmt]')) r.addEventListener('change', rxHint);
+$('rxCancel').addEventListener('click', () => $('rxOv').classList.remove('open'));
+$('rxForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  Object.assign(RX, { fmt: document.querySelector('input[name=rxFmt]:checked').value, title: $('rxTitle').value.trim() || 'Open Items', by: $('rxBy').value.trim(), recent: $('rxRecent').checked, checks: $('rxChecks').checked, notes: $('rxNotes').checked });
+  cache.set('rfExport', RX);
+  let mod;
+  try { mod = await import('/rfexport.js'); } catch { banner('The export could not load. Check your connection and try again.'); return; }
+  const rep = rxReport();
+  $('rxOv').classList.remove('open');
+  if (RX.fmt === 'xlsx') {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(mod.xlsx(rep)); a.download = rxFileName('xlsx');
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Excel file downloaded.');
+    return;
+  }
+  $('rfPrint').innerHTML = mod.reportHtml(rep);
+  const old = document.title; document.title = rxFileName('pdf').replace(/\.pdf$/, ''); // becomes the PDF's file name
+  const done = () => { document.title = old; $('rfPrint').innerHTML = ''; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 50);
 });
 
 /* ---------- boot ---------- */
