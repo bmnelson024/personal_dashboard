@@ -1145,7 +1145,7 @@ $('loginForm').addEventListener('submit', async e => {
 const RF_CLIENT = 'rfg';
 const RF_STATUS = { todo: 'Not started', doing: 'In progress', waiting: 'Waiting', done: 'Done' };
 const RF_PRI = { 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' };
-const RF_CATS = ['Eclipse setup', 'Models', 'Trading', 'Rebalancing', 'Reporting', 'Billing', 'Data and integrations', 'Training'];
+const RF_CATS = ['Eclipse setup', 'Models', 'Trading', 'Raise Cash', 'Invest Cash', 'Rebalancing', 'Reporting', 'Billing', 'Data and integrations', 'Training'];
 S.rf = []; S.rfState = 'loading';
 const RFV = Object.assign({ status: 'open', cat: '', pri: '', group: 'status', q: '' }, cache.get('rfView') || {}, { q: '' });
 const rfFromRow = r => ({ id: r.id, title: r.title, status: RF_STATUS[r.status] ? r.status : 'todo', pri: [1, 2, 3, 4].includes(+r.priority) ? +r.priority : 3, due: r.due || null, cat: r.category || '', req: r.requested_by || '', owner: r.owner || '', pid: r.pid || '', aid: r.aid || '', notes: r.notes || '', checks: Array.isArray(r.checklist) ? r.checklist.filter(c => c && typeof c.t === 'string').map(c => ({ id: String(c.id || crypto.randomUUID()), t: c.t, done: !!c.done })) : [], created: r.created_at ? Date.parse(r.created_at) : Date.now(), updated: r.updated_at ? Date.parse(r.updated_at) : Date.now(), doneAt: r.done_at ? Date.parse(r.done_at) : null });
