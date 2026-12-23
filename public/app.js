@@ -1148,8 +1148,8 @@ const RF_PRI = { 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' };
 const RF_CATS = ['Eclipse setup', 'Models', 'Trading', 'Rebalancing', 'Reporting', 'Billing', 'Data and integrations', 'Training'];
 S.rf = []; S.rfState = 'loading';
 const RFV = Object.assign({ status: 'open', cat: '', pri: '', group: 'status', q: '' }, cache.get('rfView') || {}, { q: '' });
-const rfFromRow = r => ({ id: r.id, title: r.title, status: RF_STATUS[r.status] ? r.status : 'todo', pri: [1, 2, 3, 4].includes(+r.priority) ? +r.priority : 3, due: r.due || null, cat: r.category || '', req: r.requested_by || '', owner: r.owner || '', notes: r.notes || '', checks: Array.isArray(r.checklist) ? r.checklist.filter(c => c && typeof c.t === 'string').map(c => ({ id: String(c.id || crypto.randomUUID()), t: c.t, done: !!c.done })) : [], created: r.created_at ? Date.parse(r.created_at) : Date.now(), updated: r.updated_at ? Date.parse(r.updated_at) : Date.now(), doneAt: r.done_at ? Date.parse(r.done_at) : null });
-const rfToRow = v => ({ id: v.id, client: RF_CLIENT, title: v.title, status: v.status, priority: v.pri, due: v.due || null, category: v.cat, requested_by: v.req, owner: v.owner, notes: v.notes, checklist: v.checks, updated_at: new Date().toISOString(), done_at: v.doneAt ? new Date(v.doneAt).toISOString() : null });
+const rfFromRow = r => ({ id: r.id, title: r.title, status: RF_STATUS[r.status] ? r.status : 'todo', pri: [1, 2, 3, 4].includes(+r.priority) ? +r.priority : 3, due: r.due || null, cat: r.category || '', req: r.requested_by || '', owner: r.owner || '', pid: r.pid || '', aid: r.aid || '', notes: r.notes || '', checks: Array.isArray(r.checklist) ? r.checklist.filter(c => c && typeof c.t === 'string').map(c => ({ id: String(c.id || crypto.randomUUID()), t: c.t, done: !!c.done })) : [], created: r.created_at ? Date.parse(r.created_at) : Date.now(), updated: r.updated_at ? Date.parse(r.updated_at) : Date.now(), doneAt: r.done_at ? Date.parse(r.done_at) : null });
+const rfToRow = v => ({ id: v.id, client: RF_CLIENT, title: v.title, status: v.status, priority: v.pri, due: v.due || null, category: v.cat, requested_by: v.req, owner: v.owner, ...(S.rfIdCol === false ? {} : { pid: v.pid || '', aid: v.aid || '' }), notes: v.notes, checklist: v.checks, updated_at: new Date().toISOString(), done_at: v.doneAt ? new Date(v.doneAt).toISOString() : null });
 const rfOpen = () => S.rf.filter(v => v.status !== 'done');
 async function loadRf() {
   const { data, error } = await sb.from('client_tasks').select('*').eq('client', RF_CLIENT).order('created_at');
@@ -1162,6 +1162,7 @@ function rfSave(v, before) {
   rfChanged();
   sb.from('client_tasks').upsert(rfToRow(v)).then(({ error }) => {
     if (!error) return;
+    if (/\b(pid|aid)\b/i.test(error.message) && S.rfIdCol !== false) { S.rfIdCol = false; banner('PID and AID need a one-time Supabase update (see the setup notes). Saved without them for now.'); rfSave(v, before); return; }
     if (before) { const j = S.rf.findIndex(x => x.id === v.id); if (j >= 0) S.rf[j] = before; } else S.rf = S.rf.filter(x => x.id !== v.id);
     rfChanged(); banner(/client_tasks|schema cache/i.test(error.message) ? 'The Rosamond tracker needs its one-time Supabase setup (see the setup notes).' : 'Could not save: ' + error.message);
   });
@@ -1179,15 +1180,17 @@ function rfSetStatus(v, status) {
   if (status === 'done' && before.status !== 'done') toast('Marked done.', () => rfSave(before, next));
 }
 function rfParse(raw) {
-  let words = raw.trim().split(/\s+/), pri = null, cat = null;
+  let words = raw.trim().split(/\s+/), pri = null, cat = null, pid = '', aid = '';
   words = words.filter(w => {
+    const id = w.match(/^(pid|aid)[:#=](\S+)$/i);
+    if (id) { if (id[1].toLowerCase() === 'pid') pid = id[2]; else aid = id[2]; return false; }
     if (w === '!!') { pri = 1; return false; }
     if (w === '!') { pri = pri || 2; return false; }
     if (/^#\S+/.test(w)) { const k = w.slice(1).toLowerCase(); const all = rfCats(); cat = all.find(c => c.toLowerCase().replace(/\s+/g, '').startsWith(k)) || w.slice(1).replace(/[-_]/g, ' '); return false; }
     return true;
   });
   const p = parseQuick(words.join(' ')); // reuses the to-do date words (today, fri, 1/15)
-  return { title: p.title, pri, cat, due: p.due };
+  return { title: p.title, pri, cat, due: p.due, pid, aid };
 }
 const rfCats = () => [...new Set([...S.rf.map(v => v.cat).filter(Boolean), ...RF_CATS])].sort((a, b) => a.localeCompare(b));
 function rfDueInfo(v) {
@@ -1199,7 +1202,7 @@ function rfDueInfo(v) {
 }
 function rfRow(v) {
   const d = rfDueInfo(v), n = v.checks.length, ok = v.checks.filter(c => c.done).length;
-  const meta = [v.cat ? `<span>${esc(v.cat)}</span>` : '', v.status === 'waiting' && v.owner ? `<span class="flag">Waiting on ${esc(v.owner)}</span>` : v.owner && !/^(me|myself|brian)$/i.test(v.owner) ? `<span>${esc(v.owner)} has it</span>` : '', v.req ? `<span>From ${esc(v.req)}</span>` : '', n ? `<span class="ck">&#10003; ${ok}/${n}</span>` : '', v.notes ? `<span>${esc(v.notes.split('\n')[0].slice(0, 70))}</span>` : ''].filter(Boolean).join('');
+  const meta = [v.pid ? `<span class="rid">PID ${esc(v.pid)}</span>` : '', v.aid ? `<span class="rid">AID ${esc(v.aid)}</span>` : '', v.cat ? `<span>${esc(v.cat)}</span>` : '', v.status === 'waiting' && v.owner ? `<span class="flag">Waiting on ${esc(v.owner)}</span>` : v.owner && !/^(me|myself|brian)$/i.test(v.owner) ? `<span>${esc(v.owner)} has it</span>` : '', v.req ? `<span>From ${esc(v.req)}</span>` : '', n ? `<span class="ck">&#10003; ${ok}/${n}</span>` : '', v.notes ? `<span>${esc(v.notes.split('\n')[0].slice(0, 70))}</span>` : ''].filter(Boolean).join('');
   const opts = Object.entries(RF_STATUS).map(([k, t]) => `<option value="${k}"${k === v.status ? ' selected' : ''}>${t}</option>`).join('');
   return `<li class="rfr p${v.pri}${v.status === 'done' ? ' done' : ''}" data-id="${esc(v.id)}"><button class="chk" type="button" data-act="rfdone" aria-label="${v.status === 'done' ? 'Mark not done' : 'Mark done'}: ${esc(v.title)}"></button><span class="pp p${v.pri}">${RF_PRI[v.pri]}</span><div class="tb"><div class="tt">${esc(v.title)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><span class="stw"><select class="st ${v.status}" data-act="rfst" aria-label="Status: ${esc(v.title)}">${opts}</select></span><span class="rd ${d.cls}">${esc(d.txt)}</span></li>`;
 }
@@ -1213,7 +1216,7 @@ const rfMatch = skipStatus => v => {
   if (RFV.cat && (RFV.cat === '-' ? v.cat : v.cat !== RFV.cat)) return false;
   if (RFV.pri && v.pri > +RFV.pri) return false;
   const q = RFV.q.toLowerCase();
-  return !q || [v.title, v.notes, v.cat, v.req, v.owner, ...v.checks.map(c => c.t)].join(' ').toLowerCase().includes(q);
+  return !q || [v.title, v.notes, v.cat, v.req, v.owner, v.pid, v.aid, ...v.checks.map(c => c.t)].join(' ').toLowerCase().includes(q);
 };
 function renderRf() {
   const el = $('rfList'); if (!el) return;
@@ -1262,7 +1265,7 @@ $('rfAdd').addEventListener('submit', e => {
   e.preventDefault();
   const raw = $('rfQ').value.trim(); if (!raw) return;
   const p = rfParse(raw); if (!p.title) return;
-  rfSave({ id: crypto.randomUUID(), title: p.title, status: 'todo', pri: p.pri || +$('rfQPri').value, due: p.due || $('rfQDue').value || null, cat: p.cat || $('rfQCat').value.trim(), req: '', owner: '', notes: '', checks: [], created: Date.now(), updated: Date.now(), doneAt: null });
+  rfSave({ id: crypto.randomUUID(), title: p.title, status: 'todo', pri: p.pri || +$('rfQPri').value, due: p.due || $('rfQDue').value || null, cat: p.cat || $('rfQCat').value.trim(), req: '', owner: '', pid: p.pid, aid: p.aid, notes: '', checks: [], created: Date.now(), updated: Date.now(), doneAt: null });
   $('rfQ').value = ''; $('rfQDue').value = ''; $('rfQ').focus();
 });
 $('rfList').addEventListener('change', e => {
@@ -1284,7 +1287,7 @@ function rfOwnLabel() { $('rfOwnLab').textContent = $('rfEdStatus').value === 'w
 function openRf(id) {
   const v = S.rf.find(x => x.id === id); if (!v) return; rfEditing = id;
   $('rfTitle').value = v.title; $('rfEdStatus').value = v.status; $('rfEdPri').value = String(v.pri); $('rfEdDue').value = v.due || '';
-  $('rfEdCat').value = v.cat; $('rfEdReq').value = v.req; $('rfEdOwner').value = v.owner; $('rfEdNotes').value = v.notes;
+  $('rfEdCat').value = v.cat; $('rfEdReq').value = v.req; $('rfEdOwner').value = v.owner; $('rfEdPid').value = v.pid || ''; $('rfEdAid').value = v.aid || ''; $('rfEdNotes').value = v.notes;
   rfChecks = v.checks.map(c => ({ ...c })); renderRfChecks(); $('rfChkNew').value = ''; rfOwnLabel();
   const f = ms => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   $('rfEdMeta').textContent = `Added ${f(v.created)}.` + (v.doneAt ? ` Done ${f(v.doneAt)}.` : v.updated - v.created > 6e4 ? ` Last changed ${f(v.updated)}.` : '');
@@ -1304,7 +1307,7 @@ $('rfEdForm').addEventListener('submit', e => {
   const v = S.rf.find(x => x.id === rfEditing); if (!v) return;
   if ($('rfChkNew').value.trim()) rfAddCheck(); // a typed step that wasn't added yet
   const status = $('rfEdStatus').value;
-  const next = { ...v, title: $('rfTitle').value.trim() || v.title, status, pri: +$('rfEdPri').value, due: $('rfEdDue').value || null, cat: $('rfEdCat').value.trim(), req: $('rfEdReq').value.trim(), owner: $('rfEdOwner').value.trim(), notes: $('rfEdNotes').value.trim(), checks: rfChecks, updated: Date.now(), doneAt: status === 'done' ? (v.doneAt || Date.now()) : null };
+  const next = { ...v, title: $('rfTitle').value.trim() || v.title, status, pri: +$('rfEdPri').value, due: $('rfEdDue').value || null, cat: $('rfEdCat').value.trim(), req: $('rfEdReq').value.trim(), owner: $('rfEdOwner').value.trim(), pid: $('rfEdPid').value.trim(), aid: $('rfEdAid').value.trim(), notes: $('rfEdNotes').value.trim(), checks: rfChecks, updated: Date.now(), doneAt: status === 'done' ? (v.doneAt || Date.now()) : null };
   closeRf(); rfSave(next, { ...v });
 });
 

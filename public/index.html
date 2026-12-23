@@ -113,7 +113,7 @@
     <input type="text" id="rfQCat" list="rfCats" placeholder="Category" aria-label="Category">
     <button class="btn pri" type="submit">Add</button>
   </form>
-  <p class="hint">Shortcuts while typing: <b>!!</b> urgent, <b>!</b> high, <b>#trading</b> sets the category, and ending with <b>today</b>, <b>tomorrow</b>, <b>fri</b> or <b>1/15</b> sets the due date.</p>
+  <p class="hint">Shortcuts while typing: <b>!!</b> urgent, <b>!</b> high, <b>#trading</b> sets the category, <b>pid:1234</b> and <b>aid:5678</b> add IDs, and ending with <b>today</b>, <b>tomorrow</b>, <b>fri</b> or <b>1/15</b> sets the due date.</p>
   <div class="rftool">
     <div class="chips" id="rfStatus" role="toolbar" aria-label="Filter by status"></div>
     <div class="rfsel">
@@ -144,6 +144,10 @@
     <div class="row2">
       <label class="fld">Requested by<input type="text" id="rfEdReq" list="rfPeople" placeholder="Who at Rosamond asked"></label>
       <label class="fld"><span id="rfOwnLab">Who has it</span><input type="text" id="rfEdOwner" list="rfPeople" placeholder="Me, or who you're waiting on"></label>
+    </div>
+    <div class="row2">
+      <label class="fld">PID<input type="text" id="rfEdPid" inputmode="text" autocomplete="off" placeholder="Portfolio ID, if any"></label>
+      <label class="fld">AID<input type="text" id="rfEdAid" inputmode="text" autocomplete="off" placeholder="Account ID, if any"></label>
     </div>
     <div class="fld">Checklist
       <ul class="rfchk" id="rfChecks"></ul>

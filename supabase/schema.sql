@@ -146,6 +146,9 @@ create table if not exists public.client_tasks (
   updated_at timestamptz not null default now(),
   done_at timestamptz
 );
+-- Portfolio ID and Account ID references (added Dec 2026).
+alter table public.client_tasks add column if not exists pid text not null default '';
+alter table public.client_tasks add column if not exists aid text not null default '';
 create index if not exists client_tasks_user_client on public.client_tasks (user_id, client);
 alter table public.client_tasks enable row level security;
 drop policy if exists "own client tasks" on public.client_tasks;
