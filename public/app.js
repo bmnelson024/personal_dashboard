@@ -1196,15 +1196,18 @@ const rfCats = () => [...new Set([...S.rf.map(v => v.cat).filter(Boolean), ...RF
 function rfDueInfo(v) {
   if (!v.due) return { cls: 'none', txt: 'No date' };
   const late = v.status !== 'done' && v.due < todayK();
-  if (!late) return { cls: '', txt: dueLabel(v.due) };
-  const n = Math.round((todayD() - fromKey(v.due)) / 864e5), d = fromKey(v.due);
-  return { cls: 'late', txt: n === 1 ? 'Yesterday' : `${MO[d.getMonth()]} ${d.getDate()} · ${n}d late` };
+  const d = fromKey(v.due), txt = `${MO[d.getMonth()]} ${d.getDate()}` + (d.getFullYear() !== todayD().getFullYear() ? `, ${d.getFullYear()}` : '');
+  if (!late) return { cls: v.due === todayK() && v.status !== 'done' ? 'today' : '', txt };
+  const n = Math.round((todayD() - d) / 864e5);
+  return { cls: 'late', txt: `${txt} · ${n}d late` };
 }
 function rfRow(v) {
   const d = rfDueInfo(v), n = v.checks.length, ok = v.checks.filter(c => c.done).length;
-  const meta = [v.pid ? `<span class="rid">PID ${esc(v.pid)}</span>` : '', v.aid ? `<span class="rid">AID ${esc(v.aid)}</span>` : '', v.cat ? `<span>${esc(v.cat)}</span>` : '', v.status === 'waiting' && v.owner ? `<span class="flag">Waiting on ${esc(v.owner)}</span>` : v.owner && !/^(me|myself|brian)$/i.test(v.owner) ? `<span>${esc(v.owner)} has it</span>` : '', v.req ? `<span>From ${esc(v.req)}</span>` : '', n ? `<span class="ck">&#10003; ${ok}/${n}</span>` : '', v.notes ? `<span>${esc(v.notes.split('\n')[0].slice(0, 70))}</span>` : ''].filter(Boolean).join('');
+  const meta = [v.pid ? `<span class="rid">PID ${esc(v.pid)}</span>` : '', v.aid ? `<span class="rid">AID ${esc(v.aid)}</span>` : '', v.status === 'waiting' && v.owner ? `<span class="flag">Waiting on ${esc(v.owner)}</span>` : v.owner && !/^(me|myself|brian)$/i.test(v.owner) ? `<span>${esc(v.owner)} has it</span>` : '', v.req ? `<span>From ${esc(v.req)}</span>` : '', n ? `<span class="ck">&#10003; ${ok}/${n}</span>` : '', v.notes ? `<span>${esc(v.notes.split('\n')[0].slice(0, 70))}</span>` : ''].filter(Boolean).join('');
   const opts = Object.entries(RF_STATUS).map(([k, t]) => `<option value="${k}"${k === v.status ? ' selected' : ''}>${t}</option>`).join('');
-  return `<li class="rfr p${v.pri}${v.status === 'done' ? ' done' : ''}" data-id="${esc(v.id)}"><button class="chk" type="button" data-act="rfdone" aria-label="${v.status === 'done' ? 'Mark not done' : 'Mark done'}: ${esc(v.title)}"></button><span class="pp p${v.pri}">${RF_PRI[v.pri]}</span><div class="tb"><div class="tt">${esc(v.title)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><span class="stw"><select class="st ${v.status}" data-act="rfst" aria-label="Status: ${esc(v.title)}">${opts}</select></span><span class="rd ${d.cls}">${esc(d.txt)}</span></li>`;
+  const cats = rfCats(); if (v.cat && !cats.includes(v.cat)) cats.push(v.cat);
+  const copts = `<option value="">No category</option>` + cats.map(c => `<option${c === v.cat ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  return `<li class="rfr p${v.pri}${v.status === 'done' ? ' done' : ''}" data-id="${esc(v.id)}"><button class="chk" type="button" data-act="rfdone" aria-label="${v.status === 'done' ? 'Mark not done' : 'Mark done'}: ${esc(v.title)}"></button><span class="pp p${v.pri}">${RF_PRI[v.pri]}</span><div class="tb"><div class="tt">${esc(v.title)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><span class="ctw"><select class="ct${v.cat ? '' : ' none'}" data-act="rfcat" aria-label="Category: ${esc(v.title)}">${copts}</select></span><span class="stw"><select class="st ${v.status}" data-act="rfst" aria-label="Status: ${esc(v.title)}">${opts}</select></span><span class="rd ${d.cls}">${esc(d.txt)}</span></li>`;
 }
 function renderRfStatus() {
   const all = S.rf.filter(rfMatch(true)), c = s => all.filter(v => s === 'open' ? v.status !== 'done' : s === 'all' ? true : v.status === s).length;
@@ -1269,6 +1272,8 @@ $('rfAdd').addEventListener('submit', e => {
   $('rfQ').value = ''; $('rfQDue').value = ''; $('rfQ').focus();
 });
 $('rfList').addEventListener('change', e => {
+  const c = e.target.closest('[data-act=rfcat]');
+  if (c) { const v = S.rf.find(x => x.id === c.closest('.rfr').dataset.id); if (v) rfSave({ ...v, cat: c.value, updated: Date.now() }, { ...v }); return; }
   const s = e.target.closest('[data-act=rfst]'); if (!s) return;
   const v = S.rf.find(x => x.id === s.closest('.rfr').dataset.id); if (v) rfSetStatus(v, s.value);
 });
