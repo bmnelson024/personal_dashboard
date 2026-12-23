@@ -1426,8 +1426,11 @@ async function start(session) {
   renderAll();
   route();
   S.prayers = cache.get('prayers') || []; if (S.prayers.length) S.prState = 'cached';
-  S.rf = cache.get('rf') || []; if (S.rf.length) S.rfState = 'cached';
-  renderRf(); renderHeader();
+  // older saved copies may lack newer fields; fill them in so the page never stalls on them
+  S.rf = (cache.get('rf') || []).filter(v => v && v.id).map(v => ({ status: 'todo', pri: 3, cat: '', req: '', owner: '', notes: '', pid: '', aid: '', ...v, who: Array.isArray(v.who) ? v.who : [], checks: Array.isArray(v.checks) ? v.checks : [] }));
+  if (S.rf.length) S.rfState = 'cached';
+  try { renderRf(); } catch (e) { console.error(e); S.rf = []; cache.set('rf', []); }
+  renderHeader();
   loadVotd();
   await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers(), loadRf()]);
   rebuildEvents();

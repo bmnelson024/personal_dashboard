@@ -1,6 +1,6 @@
 // App shell cache so the dashboard opens instantly and works offline.
 // Data calls (/api, Supabase) always go to the network.
-const VERSION = 'daybook-v47';
+const VERSION = 'daybook-v48';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/rfexport.js', '/vendor/supabase-2.45.4.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', e => {
