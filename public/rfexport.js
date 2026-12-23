@@ -76,7 +76,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </styleSheet>`;
 
 export function xlsx(rep) {
-  const cols = [['Task', 46], ['Priority', 11], ['Status', 22], ['Category', 18], ['Due', 14], ['PID', 12], ['AID', 16], ['Requested by', 16], ['Checklist', 12]];
+  const cols = [['Task', 46], ['Assigned to', 18], ['Priority', 11], ['Status', 22], ['Category', 18], ['Due', 14], ['PID', 12], ['AID', 16], ['Requested by', 16], ['Checklist', 12]];
   if (rep.opts.checks) cols.push(['Steps', 40]);
   if (rep.opts.notes) cols.push(['Notes', 50]);
   cols.push(['Completed', 14]);
@@ -96,14 +96,16 @@ export function xlsx(rep) {
   rows.push(`<row r="${r}" ht="20" customHeight="1">${cols.map(([n], i) => cell(i, r, n, ST.head)).join('')}</row>`); r++;
   const line = (v, s) => {
     const pr = v.pri === 1 ? ST.urgent : v.pri === 2 ? ST.high : ST.mid, txt = v.done ? ST.done : ST.text;
-    const vals = [[v.title, txt], [v.priLabel, v.done ? ST.done : pr], [v.statusLabel, txt], [v.cat, txt], [v.due ? serial(v.due) : '', v.late ? ST.late : ST.date], [v.pid, txt], [v.aid, txt], [v.req, txt], [v.checkN ? `${v.checkOk} of ${v.checkN}` : '', txt]];
+    const vals = [[v.title, txt], [v.who.join(', '), txt], [v.priLabel, v.done ? ST.done : pr], [v.statusLabel, txt], [v.cat, txt], [v.due ? serial(v.due) : '', v.late ? ST.late : ST.date], [v.pid, txt], [v.aid, txt], [v.req, txt], [v.checkN ? `${v.checkOk} of ${v.checkN}` : '', txt]];
     if (rep.opts.checks) vals.push([v.checks.map(c => (c.done ? '[x] ' : '[ ] ') + c.t).join('\n'), txt]);
     if (rep.opts.notes) vals.push([v.notes, txt]);
     vals.push([v.doneAt ? serial(v.doneAt) : '', ST.date]);
     rows.push(`<row r="${r}">${vals.map(([x, st], i) => cell(i, r, x, st)).join('')}</row>`); r++;
   };
   const sections = [...rep.groups, ...(rep.recent.length ? [['Completed in the last 30 days', rep.recent]] : [])];
-  for (const [name, list] of sections) {
+  const seen = new Set(); // grouped by person, a shared task is in more than one section; list it once here
+  for (const [, all] of sections) {
+    const list = all.filter(v => !seen.has(v.id) && seen.add(v.id));
     list.forEach(v => line(v)); // no section rows, so sorting and filtering in Excel keep working
   }
   const last = Math.max(r - 1, headRow);
@@ -134,17 +136,19 @@ export function xlsx(rep) {
 /* ---------- printable report ---------- */
 const fmtDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
 export function reportHtml(rep) {
+  const chip = n => `<span class="rp-who" style="--c:${htmlEsc(rep.colorOf[n] || '#5b6670')}">${htmlEsc(n)}</span>`;
   const row = v => {
     const sub = [v.pid ? `PID ${htmlEsc(v.pid)}` : '', v.aid ? `AID ${htmlEsc(v.aid)}` : '', v.req ? `Requested by ${htmlEsc(v.req)}` : '', v.checkN ? `${v.checkOk} of ${v.checkN} steps done` : ''].filter(Boolean).join('<i>·</i>');
     const steps = rep.opts.checks && v.checks.length ? `<ul class="rp-steps">${v.checks.map(c => `<li class="${c.done ? 'ok' : ''}">${htmlEsc(c.t)}</li>`).join('')}</ul>` : '';
     const notes = rep.opts.notes && v.notes ? `<div class="rp-notes">${htmlEsc(v.notes).replace(/\n/g, '<br>')}</div>` : '';
     const due = v.doneAt ? `Done ${fmtDate(v.doneAt)}` : v.due ? fmtDate(v.due) : '';
-    return `<tr class="${v.done ? 'rp-done' : ''}"><td><span class="rp-pri p${v.pri}">${htmlEsc(v.priLabel)}</span></td><td><div class="rp-t">${htmlEsc(v.title)}</div>${sub ? `<div class="rp-sub">${sub}</div>` : ''}${steps}${notes}</td><td>${htmlEsc(v.cat)}</td><td class="rp-st s-${v.status}">${htmlEsc(v.statusLabel)}</td><td class="rp-due${v.late ? ' late' : ''}">${htmlEsc(due)}${v.late ? '<span>Past due</span>' : ''}</td></tr>`;
+    return `<tr class="${v.done ? 'rp-done' : ''}"><td><span class="rp-pri p${v.pri}">${htmlEsc(v.priLabel)}</span></td><td><div class="rp-t">${htmlEsc(v.title)}</div>${sub ? `<div class="rp-sub">${sub}</div>` : ''}${steps}${notes}</td><td class="rp-whos">${v.who.length ? v.who.map(chip).join('') : '<span class="rp-none">Unassigned</span>'}</td><td>${htmlEsc(v.cat)}</td><td class="rp-st s-${v.status}">${htmlEsc(v.statusLabel)}</td><td class="rp-due${v.late ? ' late' : ''}">${htmlEsc(due)}${v.late ? '<span>Past due</span>' : ''}</td></tr>`;
   };
   const sections = [...rep.groups, ...(rep.recent.length ? [['Completed in the last 30 days', rep.recent]] : [])];
-  const body = sections.map(([name, list]) => `${name && sections.length > 1 ? `<tbody class="rp-g"><tr><th colspan="5">${htmlEsc(name)} <span>${list.length}</span></th></tr></tbody>` : ''}<tbody>${list.map(row).join('')}</tbody>`).join('');
+  const body = sections.map(([name, list]) => `${name && sections.length > 1 ? `<tbody class="rp-g"><tr><th colspan="6">${rep.byPerson && rep.colorOf[name] ? `<i class="rp-dot" style="--c:${htmlEsc(rep.colorOf[name])}"></i>` : ''}${htmlEsc(name)} <span>${list.length}</span></th></tr></tbody>` : ''}<tbody>${list.map(row).join('')}</tbody>`).join('');
   return `<header class="rp-head"><div><div class="rp-kicker">${htmlEsc(rep.client)}</div><h1>${htmlEsc(rep.reportName)}</h1><p>${htmlEsc(rep.asOfLong)}</p></div><div class="rp-by">${rep.preparedBy ? `Prepared by<br><b>${htmlEsc(rep.preparedBy)}</b>` : ''}</div></header>
 <div class="rp-sum">${rep.stats.map(([n, l, hot]) => `<div class="${hot ? 'hot' : ''}"><b>${n}</b><span>${htmlEsc(l)}</span></div>`).join('')}</div>
-${sections.length ? `<table class="rp-tab"><thead><tr><th>Priority</th><th>Task</th><th>Category</th><th>Status</th><th>Due</th></tr></thead>${body}</table>` : '<p>No tasks to show.</p>'}
+${rep.people.length ? `<div class="rp-people"><span class="rp-pl">Open items by person</span>${rep.people.map(([n, c]) => `<span class="rp-who big" style="--c:${htmlEsc(rep.colorOf[n] || '#5b6670')}">${htmlEsc(n)} <b>${c}</b></span>`).join('')}${rep.unassigned ? `<span class="rp-none">Unassigned <b>${rep.unassigned}</b></span>` : ''}</div>` : ''}
+${sections.length ? `<table class="rp-tab"><thead><tr><th>Priority</th><th>Task</th><th>Assigned</th><th>Category</th><th>Status</th><th>Due</th></tr></thead>${body}</table>` : '<p>No tasks to show.</p>'}
 <style>@page{@bottom-left{content:"${cssStr(rep.client + ' · ' + rep.reportName + ' · ' + rep.asOfLong)}";font:8pt Inter,sans-serif;color:#8a949c}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt Inter,sans-serif;color:#8a949c}}</style>`;
 }

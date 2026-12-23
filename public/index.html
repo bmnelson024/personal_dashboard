@@ -109,18 +109,20 @@
   </div>
   <form class="add rfadd" id="rfAdd" autocomplete="off">
     <input type="text" id="rfQ" placeholder="Add a task…  (press N)" aria-label="New Rosamond task">
+    <select id="rfQWho" aria-label="Assign to"><option value="">Assign to…</option><option>Brian</option><option>Preston</option><option>Shelli</option><option>Cynthia</option></select>
     <select id="rfQPri" aria-label="Priority"><option value="1">Urgent</option><option value="2">High</option><option value="3" selected>Medium</option><option value="4">Low</option></select>
     <input type="date" id="rfQDue" aria-label="Due date">
     <input type="text" id="rfQCat" list="rfCats" placeholder="Category" aria-label="Category">
     <button class="btn pri" type="submit">Add</button>
   </form>
-  <p class="hint">Shortcuts while typing: <b>!!</b> urgent, <b>!</b> high, <b>#trading</b> sets the category, <b>pid:1234</b> and <b>aid:5678</b> add IDs, and ending with <b>today</b>, <b>tomorrow</b>, <b>fri</b> or <b>1/15</b> sets the due date.</p>
+  <p class="hint">Shortcuts while typing: <b>!!</b> urgent, <b>!</b> high, <b>@shelli</b> assigns someone, <b>#trading</b> sets the category, <b>pid:1234</b> and <b>aid:5678</b> add IDs, and ending with <b>today</b>, <b>tomorrow</b>, <b>fri</b> or <b>1/15</b> sets the due date.</p>
   <div class="rftool">
     <div class="chips" id="rfStatus" role="toolbar" aria-label="Filter by status"></div>
     <div class="rfsel">
+      <label>Assigned <select id="rfWho"></select></label>
       <label>Category <select id="rfCat"></select></label>
       <label>Priority <select id="rfPri"><option value="">Any</option><option value="1">Urgent</option><option value="2">High and up</option><option value="3">Medium and up</option></select></label>
-      <label>Group by <select id="rfGroup"><option value="status">Status</option><option value="priority">Priority</option><option value="due">Due date</option><option value="category">Category</option><option value="none">Nothing</option></select></label>
+      <label>Group by <select id="rfGroup"><option value="status">Status</option><option value="priority">Priority</option><option value="due">Due date</option><option value="category">Category</option><option value="who">Assigned to</option><option value="none">Nothing</option></select></label>
       <input type="search" id="rfSearch" placeholder="Search" aria-label="Search Rosamond tasks">
     </div>
   </div>
@@ -134,6 +136,7 @@
   <form class="dlg" id="rfEdForm">
     <h2 id="rfEdH">Rosamond task</h2>
     <label class="fld">Task<input type="text" id="rfTitle" required></label>
+    <div class="fld">Assigned to<div class="daypick rfwho" id="rfEdWho" role="group" aria-label="Assigned to"></div></div>
     <div class="row2">
       <label class="fld">Status<select id="rfEdStatus"><option value="todo">Not started</option><option value="doing">In progress</option><option value="waiting">Waiting on someone</option><option value="done">Done</option></select></label>
       <label class="fld">Priority<select id="rfEdPri"><option value="1">Urgent</option><option value="2">High</option><option value="3">Medium</option><option value="4">Low</option></select></label>
@@ -144,7 +147,7 @@
     </div>
     <div class="row2">
       <label class="fld">Requested by<input type="text" id="rfEdReq" list="rfPeople" placeholder="Who at Rosamond asked"></label>
-      <label class="fld"><span id="rfOwnLab">Who has it</span><input type="text" id="rfEdOwner" list="rfPeople" placeholder="Me, or who you're waiting on"></label>
+      <label class="fld" id="rfOwnF">Waiting on<input type="text" id="rfEdOwner" list="rfPeople" placeholder="e.g. the advisor, Schwab, Karen"></label>
     </div>
     <div class="row2">
       <label class="fld">PID<input type="text" id="rfEdPid" inputmode="text" autocomplete="off" placeholder="Portfolio ID, if any"></label>

@@ -1145,11 +1145,16 @@ $('loginForm').addEventListener('submit', async e => {
 const RF_CLIENT = 'rfg';
 const RF_STATUS = { todo: 'Not started', doing: 'In progress', waiting: 'Waiting', done: 'Done' };
 const RF_PRI = { 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' };
+// The team for Rosamond work. Colors match the chips on the list and in the PDF.
+const RF_TEAM = [{ name: 'Brian', color: '#2e6f8e' }, { name: 'Preston', color: '#6a4fb0' }, { name: 'Shelli', color: '#0f8a8a' }, { name: 'Cynthia', color: '#b4681c' }];
+const rfPerson = n => RF_TEAM.find(p => p.name.toLowerCase() === String(n).toLowerCase()) || { name: n, color: '#5b6670' };
+const rfWhoSort = list => [...new Set(list)].sort((a, b) => { const i = RF_TEAM.findIndex(p => p.name === a), j = RF_TEAM.findIndex(p => p.name === b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b); });
+const rfChip = n => `<span class="who" style="--c:${esc(rfPerson(n).color)}">${esc(n)}</span>`;
 const RF_CATS = ['Eclipse setup', 'Models', 'Trading', 'Raise Cash', 'Invest Cash', 'Rebalancing', 'Reporting', 'Billing', 'Data and integrations', 'Training'];
 S.rf = []; S.rfState = 'loading';
-const RFV = Object.assign({ status: 'open', cat: '', pri: '', group: 'status', q: '' }, cache.get('rfView') || {}, { q: '' });
-const rfFromRow = r => ({ id: r.id, title: r.title, status: RF_STATUS[r.status] ? r.status : 'todo', pri: [1, 2, 3, 4].includes(+r.priority) ? +r.priority : 3, due: r.due || null, cat: r.category || '', req: r.requested_by || '', owner: r.owner || '', pid: r.pid || '', aid: r.aid || '', notes: r.notes || '', checks: Array.isArray(r.checklist) ? r.checklist.filter(c => c && typeof c.t === 'string').map(c => ({ id: String(c.id || crypto.randomUUID()), t: c.t, done: !!c.done })) : [], created: r.created_at ? Date.parse(r.created_at) : Date.now(), updated: r.updated_at ? Date.parse(r.updated_at) : Date.now(), doneAt: r.done_at ? Date.parse(r.done_at) : null });
-const rfToRow = v => ({ id: v.id, client: RF_CLIENT, title: v.title, status: v.status, priority: v.pri, due: v.due || null, category: v.cat, requested_by: v.req, owner: v.owner, ...(S.rfIdCol === false ? {} : { pid: v.pid || '', aid: v.aid || '' }), notes: v.notes, checklist: v.checks, updated_at: new Date().toISOString(), done_at: v.doneAt ? new Date(v.doneAt).toISOString() : null });
+const RFV = Object.assign({ status: 'open', cat: '', who: '', pri: '', group: 'status', q: '' }, cache.get('rfView') || {}, { q: '' });
+const rfFromRow = r => ({ id: r.id, title: r.title, status: RF_STATUS[r.status] ? r.status : 'todo', pri: [1, 2, 3, 4].includes(+r.priority) ? +r.priority : 3, due: r.due || null, cat: r.category || '', req: r.requested_by || '', owner: r.owner || '', who: rfWhoSort(Array.isArray(r.assignees) ? r.assignees.filter(x => typeof x === 'string' && x) : []), pid: r.pid || '', aid: r.aid || '', notes: r.notes || '', checks: Array.isArray(r.checklist) ? r.checklist.filter(c => c && typeof c.t === 'string').map(c => ({ id: String(c.id || crypto.randomUUID()), t: c.t, done: !!c.done })) : [], created: r.created_at ? Date.parse(r.created_at) : Date.now(), updated: r.updated_at ? Date.parse(r.updated_at) : Date.now(), doneAt: r.done_at ? Date.parse(r.done_at) : null });
+const rfToRow = v => ({ id: v.id, client: RF_CLIENT, title: v.title, status: v.status, priority: v.pri, due: v.due || null, category: v.cat, requested_by: v.req, owner: v.owner, ...(S.rfIdCol === false ? {} : { pid: v.pid || '', aid: v.aid || '', assignees: v.who || [] }), notes: v.notes, checklist: v.checks, updated_at: new Date().toISOString(), done_at: v.doneAt ? new Date(v.doneAt).toISOString() : null });
 const rfOpen = () => S.rf.filter(v => v.status !== 'done');
 async function loadRf() {
   const { data, error } = await sb.from('client_tasks').select('*').eq('client', RF_CLIENT).order('created_at');
@@ -1162,7 +1167,7 @@ function rfSave(v, before) {
   rfChanged();
   sb.from('client_tasks').upsert(rfToRow(v)).then(({ error }) => {
     if (!error) return;
-    if (/\b(pid|aid)\b/i.test(error.message) && S.rfIdCol !== false) { S.rfIdCol = false; banner('PID and AID need a one-time Supabase update (see the setup notes). Saved without them for now.'); rfSave(v, before); return; }
+    if (/\b(pid|aid|assignees)\b/i.test(error.message) && S.rfIdCol !== false) { S.rfIdCol = false; banner('PID, AID and Assigned to need a one-time Supabase update (see the setup notes). Saved without them for now.'); rfSave(v, before); return; }
     if (before) { const j = S.rf.findIndex(x => x.id === v.id); if (j >= 0) S.rf[j] = before; } else S.rf = S.rf.filter(x => x.id !== v.id);
     rfChanged(); banner(/client_tasks|schema cache/i.test(error.message) ? 'The Rosamond tracker needs its one-time Supabase setup (see the setup notes).' : 'Could not save: ' + error.message);
   });
@@ -1180,8 +1185,10 @@ function rfSetStatus(v, status) {
   if (status === 'done' && before.status !== 'done') toast('Marked done.', () => rfSave(before, next));
 }
 function rfParse(raw) {
-  let words = raw.trim().split(/\s+/), pri = null, cat = null, pid = '', aid = '';
+  let words = raw.trim().split(/\s+/), pri = null, cat = null, pid = '', aid = '', who = [];
   words = words.filter(w => {
+    const at = w.match(/^@(\w+)$/);
+    if (at) { const m = RF_TEAM.find(p => p.name.toLowerCase().startsWith(at[1].toLowerCase()) || (at[1].toLowerCase() === 'me' && p.name === 'Brian')); if (m) { who.push(m.name); return false; } }
     const id = w.match(/^(pid|aid)[:#=](\S+)$/i);
     if (id) { if (id[1].toLowerCase() === 'pid') pid = id[2]; else aid = id[2]; return false; }
     if (w === '!!') { pri = 1; return false; }
@@ -1190,7 +1197,7 @@ function rfParse(raw) {
     return true;
   });
   const p = parseQuick(words.join(' ')); // reuses the to-do date words (today, fri, 1/15)
-  return { title: p.title, pri, cat, due: p.due, pid, aid };
+  return { title: p.title, pri, cat, due: p.due, pid, aid, who: rfWhoSort(who) };
 }
 const rfCats = () => [...new Set([...S.rf.map(v => v.cat).filter(Boolean), ...RF_CATS])].sort((a, b) => a.localeCompare(b));
 function rfDueInfo(v) {
@@ -1203,11 +1210,11 @@ function rfDueInfo(v) {
 }
 function rfRow(v) {
   const d = rfDueInfo(v), n = v.checks.length, ok = v.checks.filter(c => c.done).length;
-  const meta = [v.pid ? `<span class="rid">PID ${esc(v.pid)}</span>` : '', v.aid ? `<span class="rid">AID ${esc(v.aid)}</span>` : '', v.status === 'waiting' && v.owner ? `<span class="flag">Waiting on ${esc(v.owner)}</span>` : v.owner && !/^(me|myself|brian)$/i.test(v.owner) ? `<span>${esc(v.owner)} has it</span>` : '', v.req ? `<span>From ${esc(v.req)}</span>` : '', n ? `<span class="ck">&#10003; ${ok}/${n}</span>` : '', v.notes ? `<span>${esc(v.notes.split('\n')[0].slice(0, 70))}</span>` : ''].filter(Boolean).join('');
+  const meta = [v.pid ? `<span class="rid">PID ${esc(v.pid)}</span>` : '', v.aid ? `<span class="rid">AID ${esc(v.aid)}</span>` : '', v.status === 'waiting' && v.owner ? `<span class="flag">Waiting on ${esc(v.owner)}</span>` : '', v.req ? `<span>From ${esc(v.req)}</span>` : '', n ? `<span class="ck">&#10003; ${ok}/${n}</span>` : '', v.notes ? `<span>${esc(v.notes.split('\n')[0].slice(0, 70))}</span>` : ''].filter(Boolean).join('');
   const opts = Object.entries(RF_STATUS).map(([k, t]) => `<option value="${k}"${k === v.status ? ' selected' : ''}>${t}</option>`).join('');
   const cats = rfCats(); if (v.cat && !cats.includes(v.cat)) cats.push(v.cat);
   const copts = `<option value="">No category</option>` + cats.map(c => `<option${c === v.cat ? ' selected' : ''}>${esc(c)}</option>`).join('');
-  return `<li class="rfr p${v.pri}${v.status === 'done' ? ' done' : ''}" data-id="${esc(v.id)}"><button class="chk" type="button" data-act="rfdone" aria-label="${v.status === 'done' ? 'Mark not done' : 'Mark done'}: ${esc(v.title)}"></button><span class="pp p${v.pri}">${RF_PRI[v.pri]}</span><div class="tb"><div class="tt">${esc(v.title)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><span class="ctw"><select class="ct${v.cat ? '' : ' none'}" data-act="rfcat" aria-label="Category: ${esc(v.title)}">${copts}</select></span><span class="stw"><select class="st ${v.status}" data-act="rfst" aria-label="Status: ${esc(v.title)}">${opts}</select></span><span class="rd ${d.cls}">${esc(d.txt)}</span></li>`;
+  return `<li class="rfr p${v.pri}${v.status === 'done' ? ' done' : ''}" data-id="${esc(v.id)}"><button class="chk" type="button" data-act="rfdone" aria-label="${v.status === 'done' ? 'Mark not done' : 'Mark done'}: ${esc(v.title)}"></button><span class="pp p${v.pri}">${RF_PRI[v.pri]}</span><div class="tb"><div class="tt">${esc(v.title)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><span class="whow">${v.who.length ? v.who.map(rfChip).join('') : '<span class="nobody">Unassigned</span>'}</span><span class="ctw"><select class="ct${v.cat ? '' : ' none'}" data-act="rfcat" aria-label="Category: ${esc(v.title)}">${copts}</select></span><span class="stw"><select class="st ${v.status}" data-act="rfst" aria-label="Status: ${esc(v.title)}">${opts}</select></span><span class="rd ${d.cls}">${esc(d.txt)}</span></li>`;
 }
 function renderRfStatus() {
   const all = S.rf.filter(rfMatch(true)), c = s => all.filter(v => s === 'open' ? v.status !== 'done' : s === 'all' ? true : v.status === s).length;
@@ -1217,9 +1224,10 @@ function renderRfStatus() {
 const rfMatch = skipStatus => v => {
   if (!skipStatus) { if (RFV.status === 'open' ? v.status === 'done' : RFV.status !== 'all' && v.status !== RFV.status) return false; }
   if (RFV.cat && (RFV.cat === '-' ? v.cat : v.cat !== RFV.cat)) return false;
+  if (RFV.who && (RFV.who === '-' ? v.who.length : !v.who.includes(RFV.who))) return false;
   if (RFV.pri && v.pri > +RFV.pri) return false;
   const q = RFV.q.toLowerCase();
-  return !q || [v.title, v.notes, v.cat, v.req, v.owner, v.pid, v.aid, ...v.checks.map(c => c.t)].join(' ').toLowerCase().includes(q);
+  return !q || [v.title, v.notes, v.cat, v.req, v.owner, v.pid, v.aid, ...v.who, ...v.checks.map(c => c.t)].join(' ').toLowerCase().includes(q);
 };
 // Sorts rows and splits them into the sections chosen in "Group by". Shared by the list and the export.
 function rfGroups(rows) {
@@ -1231,6 +1239,7 @@ function rfGroups(rows) {
   let groups;
   if (RFV.group === 'status') groups = Object.entries(RF_STATUS).map(([k, t]) => [k === 'waiting' ? 'Waiting on someone' : t, rows.filter(v => v.status === k)]);
   else if (RFV.group === 'priority') groups = [1, 2, 3, 4].map(p => [RF_PRI[p], rows.filter(v => v.pri === p)]);
+  else if (RFV.group === 'who') groups = [...rfWhoSort([...RF_TEAM.map(p => p.name), ...rows.flatMap(v => v.who)]).map(n => [n, rows.filter(v => v.who.includes(n))]), ['Unassigned', rows.filter(v => !v.who.length)]];
   else if (RFV.group === 'category') groups = [...[...used].sort().map(c => [c, rows.filter(v => v.cat === c)]), ['No category', rows.filter(v => !v.cat)]];
   else if (RFV.group === 'due') {
     const nw = keyOf(addDays(todayD(), 14));
@@ -1248,7 +1257,9 @@ function renderRf() {
   if (RFV.cat && RFV.cat !== '-' && !used.has(RFV.cat)) RFV.cat = '';
   $('rfCat').innerHTML = `<option value="">All</option>${[...used].sort().map(c => `<option${c === RFV.cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}${S.rf.some(v => !v.cat) ? `<option value="-"${RFV.cat === '-' ? ' selected' : ''}>No category</option>` : ''}`;
   $('rfCats').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
-  $('rfPeople').innerHTML = [...new Set(['Me', ...S.rf.flatMap(v => [v.req, v.owner]).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join('');
+  $('rfPeople').innerHTML = [...new Set([...RF_TEAM.map(p => p.name), ...S.rf.flatMap(v => [v.req, v.owner]).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join('');
+  const people = rfWhoSort([...RF_TEAM.map(p => p.name), ...S.rf.flatMap(v => v.who)]);
+  $('rfWho').innerHTML = `<option value="">Anyone</option>${people.map(n => `<option${n === RFV.who ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option value="-"${RFV.who === '-' ? ' selected' : ''}>Unassigned</option>`;
   $('rfPri').value = RFV.pri; $('rfGroup').value = RFV.group;
   renderRfStatus();
   if (S.rfState === 'missing') { el.innerHTML = '<div class="empty"><p>One-time setup: run the Rosamond tracker SQL in Supabase (it is at the end of supabase/schema.sql), then refresh.</p></div>'; return; }
@@ -1257,14 +1268,15 @@ function renderRf() {
   const groups = rfGroups(rows);
   // in Open view, done tasks are folded away at the bottom
   const doneAll = RFV.status === 'open' ? S.rf.filter(v => v.status === 'done' && rfMatch(true)(v)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)) : [];
-  let html = groups.map(([t, l]) => `<div class="grp${t === 'Overdue' ? ' over' : ''}">${t ? `<h3>${esc(t)} <span class="n">${l.length}</span></h3>` : ''}<ul class="rft">${l.map(rfRow).join('')}</ul></div>`).join('');
+  let html = groups.map(([t, l]) => `<div class="grp${t === 'Overdue' ? ' over' : ''}">${t ? `<h3>${RFV.group === 'who' && t !== 'Unassigned' ? `<span class="dot" style="--c:${esc(rfPerson(t).color)}"></span>` : ''}${esc(t)} <span class="n">${l.length}</span></h3>` : ''}<ul class="rft">${l.map(rfRow).join('')}</ul></div>`).join('');
   if (!rows.length) html = `<div class="empty grp"><p>${!S.rf.length ? 'No Rosamond tasks yet. Type one above and press Enter. Set the priority and due date as you add it, or click a task later for status, category, who asked, a checklist and notes.' : RFV.q || RFV.cat || RFV.pri ? 'No tasks match these filters.' : 'Nothing here.'}</p></div>`;
   if (doneAll.length) html += `<details class="done"><summary>Done (${doneAll.length})</summary><ul class="rft">${doneAll.slice(0, 100).map(rfRow).join('')}</ul></details>`;
   const wasOpen = el.querySelector('details.done')?.open;
   el.innerHTML = html;
   if (wasOpen) el.querySelector('details.done').open = true;
 }
-const rfSaveView = () => cache.set('rfView', { status: RFV.status, cat: RFV.cat, pri: RFV.pri, group: RFV.group });
+const rfSaveView = () => cache.set('rfView', { status: RFV.status, cat: RFV.cat, who: RFV.who, pri: RFV.pri, group: RFV.group });
+$('rfWho').addEventListener('change', e => { RFV.who = e.target.value; rfSaveView(); renderRf(); });
 $('rfStatus').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; RFV.status = b.dataset.s; rfSaveView(); renderRf(); });
 $('rfCat').addEventListener('change', e => { RFV.cat = e.target.value; rfSaveView(); renderRf(); });
 $('rfPri').addEventListener('change', e => { RFV.pri = e.target.value; rfSaveView(); renderRf(); });
@@ -1274,8 +1286,8 @@ $('rfAdd').addEventListener('submit', e => {
   e.preventDefault();
   const raw = $('rfQ').value.trim(); if (!raw) return;
   const p = rfParse(raw); if (!p.title) return;
-  rfSave({ id: crypto.randomUUID(), title: p.title, status: 'todo', pri: p.pri || +$('rfQPri').value, due: p.due || $('rfQDue').value || null, cat: p.cat || $('rfQCat').value.trim(), req: '', owner: '', pid: p.pid, aid: p.aid, notes: '', checks: [], created: Date.now(), updated: Date.now(), doneAt: null });
-  $('rfQ').value = ''; $('rfQDue').value = ''; $('rfQPri').value = '3'; $('rfQCat').value = ''; $('rfQ').focus();
+  rfSave({ id: crypto.randomUUID(), title: p.title, status: 'todo', pri: p.pri || +$('rfQPri').value, due: p.due || $('rfQDue').value || null, cat: p.cat || $('rfQCat').value.trim(), req: '', owner: '', who: p.who.length ? p.who : ($('rfQWho').value ? [$('rfQWho').value] : []), pid: p.pid, aid: p.aid, notes: '', checks: [], created: Date.now(), updated: Date.now(), doneAt: null });
+  $('rfQ').value = ''; $('rfQDue').value = ''; $('rfQPri').value = '3'; $('rfQCat').value = ''; $('rfQWho').value = ''; $('rfQ').focus();
 });
 $('rfList').addEventListener('change', e => {
   const c = e.target.closest('[data-act=rfcat]');
@@ -1294,12 +1306,18 @@ let rfEditing = null, rfChecks = [];
 function renderRfChecks() {
   $('rfChecks').innerHTML = rfChecks.map((c, i) => `<li class="${c.done ? 'ok' : ''}"><input type="checkbox" data-i="${i}"${c.done ? ' checked' : ''} aria-label="Done: ${esc(c.t)}"><span>${esc(c.t)}</span><button type="button" data-rm="${i}" aria-label="Remove step: ${esc(c.t)}">&times;</button></li>`).join('');
 }
-function rfOwnLabel() { $('rfOwnLab').textContent = $('rfEdStatus').value === 'waiting' ? 'Waiting on' : 'Who has it'; }
+function rfOwnLabel() { $('rfOwnF').style.visibility = $('rfEdStatus').value === 'waiting' ? '' : 'hidden'; }
+let rfWho = [];
+function renderRfWho() {
+  const names = rfWhoSort([...RF_TEAM.map(p => p.name), ...rfWho]);
+  $('rfEdWho').innerHTML = names.map(n => `<label><input type="checkbox" value="${esc(n)}"${rfWho.includes(n) ? ' checked' : ''}><span style="--c:${esc(rfPerson(n).color)}">${esc(n)}</span></label>`).join('');
+}
+$('rfEdWho').addEventListener('change', e => { const n = e.target.value; rfWho = e.target.checked ? rfWhoSort([...rfWho, n]) : rfWho.filter(x => x !== n); });
 function openRf(id) {
   const v = S.rf.find(x => x.id === id); if (!v) return; rfEditing = id;
   $('rfTitle').value = v.title; $('rfEdStatus').value = v.status; $('rfEdPri').value = String(v.pri); $('rfEdDue').value = v.due || '';
   $('rfEdCat').value = v.cat; $('rfEdReq').value = v.req; $('rfEdOwner').value = v.owner; $('rfEdPid').value = v.pid || ''; $('rfEdAid').value = v.aid || ''; $('rfEdNotes').value = v.notes;
-  rfChecks = v.checks.map(c => ({ ...c })); renderRfChecks(); $('rfChkNew').value = ''; rfOwnLabel();
+  rfChecks = v.checks.map(c => ({ ...c })); renderRfChecks(); $('rfChkNew').value = ''; rfWho = [...v.who]; renderRfWho(); rfOwnLabel();
   const f = ms => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   $('rfEdMeta').textContent = `Added ${f(v.created)}.` + (v.doneAt ? ` Done ${f(v.doneAt)}.` : v.updated - v.created > 6e4 ? ` Last changed ${f(v.updated)}.` : '');
   $('rfOv').classList.add('open'); setTimeout(() => $('rfTitle').focus(), 0);
@@ -1318,7 +1336,7 @@ $('rfEdForm').addEventListener('submit', e => {
   const v = S.rf.find(x => x.id === rfEditing); if (!v) return;
   if ($('rfChkNew').value.trim()) rfAddCheck(); // a typed step that wasn't added yet
   const status = $('rfEdStatus').value;
-  const next = { ...v, title: $('rfTitle').value.trim() || v.title, status, pri: +$('rfEdPri').value, due: $('rfEdDue').value || null, cat: $('rfEdCat').value.trim(), req: $('rfEdReq').value.trim(), owner: $('rfEdOwner').value.trim(), pid: $('rfEdPid').value.trim(), aid: $('rfEdAid').value.trim(), notes: $('rfEdNotes').value.trim(), checks: rfChecks, updated: Date.now(), doneAt: status === 'done' ? (v.doneAt || Date.now()) : null };
+  const next = { ...v, title: $('rfTitle').value.trim() || v.title, status, pri: +$('rfEdPri').value, due: $('rfEdDue').value || null, cat: $('rfEdCat').value.trim(), req: $('rfEdReq').value.trim(), owner: status === 'waiting' ? $('rfEdOwner').value.trim() : v.owner, who: rfWho, pid: $('rfEdPid').value.trim(), aid: $('rfEdAid').value.trim(), notes: $('rfEdNotes').value.trim(), checks: rfChecks, updated: Date.now(), doneAt: status === 'done' ? (v.doneAt || Date.now()) : null };
   closeRf(); rfSave(next, { ...v });
 });
 
@@ -1326,7 +1344,7 @@ $('rfEdForm').addEventListener('submit', e => {
 const RX = Object.assign({ fmt: 'pdf', title: 'Open Items', by: 'Brian Nelson, N6 Consulting', recent: true, checks: false, notes: false }, cache.get('rfExport') || {});
 const rxFilterText = () => {
   const st = { open: 'open', todo: 'not started', doing: 'in progress', waiting: 'waiting', done: 'done', all: 'all' }[RFV.status];
-  const bits = [RFV.cat ? (RFV.cat === '-' ? 'no category' : RFV.cat) : '', RFV.pri ? RF_PRI[RFV.pri].toLowerCase() + (RFV.pri === '1' ? '' : ' and up') + ' priority' : '', RFV.q ? `matching "${RFV.q}"` : ''].filter(Boolean);
+  const bits = [RFV.who ? (RFV.who === '-' ? 'unassigned' : 'assigned to ' + RFV.who) : '', RFV.cat ? (RFV.cat === '-' ? 'no category' : RFV.cat) : '', RFV.pri ? RF_PRI[RFV.pri].toLowerCase() + (RFV.pri === '1' ? '' : ' and up') + ' priority' : '', RFV.q ? `matching "${RFV.q}"` : ''].filter(Boolean);
   return { st, bits };
 };
 function rxRows() { return S.rf.filter(rfMatch(false)); }
@@ -1339,7 +1357,7 @@ function openExport() {
   for (const r of document.querySelectorAll('input[name=rxFmt]')) r.checked = r.value === RX.fmt;
   $('rxRecentL').hidden = RFV.status !== 'open';
   const n = rxRows().length, { st, bits } = rxFilterText();
-  const grp = { status: 'status', priority: 'priority', due: 'due date', category: 'category', none: '' }[RFV.group];
+  const grp = { status: 'status', priority: 'priority', due: 'due date', category: 'category', who: 'person', none: '' }[RFV.group];
   $('rxWhat').innerHTML = `Includes the <b>${n}</b> ${st === 'all' ? '' : esc(st) + ' '}${n === 1 ? 'task' : 'tasks'}${bits.length ? ' (' + esc(bits.join(', ')) + ')' : ''} shown on screen${grp ? `, grouped by ${grp}` : ''}. Change the filters on the page first to export something different.`;
   rxHint(); $('rxOv').classList.add('open');
 }
@@ -1351,7 +1369,7 @@ function rxHint() {
 function rxItem(v) {
   const me = /^(me|myself|brian)$/i.test(v.owner || '');
   const ok = v.checks.filter(c => c.done).length;
-  return { title: v.title, pri: v.pri, priLabel: RF_PRI[v.pri], status: v.status, statusLabel: v.status === 'waiting' && v.owner && !me ? `Waiting on ${v.owner}` : RF_STATUS[v.status], cat: v.cat, due: v.due, late: v.status !== 'done' && !!v.due && v.due < todayK(), pid: v.pid || '', aid: v.aid || '', req: v.req, checks: v.checks, checkN: v.checks.length, checkOk: ok, notes: v.notes, done: v.status === 'done', doneAt: v.doneAt ? keyOf(new Date(v.doneAt)) : '' };
+  return { title: v.title, pri: v.pri, priLabel: RF_PRI[v.pri], id: v.id, who: v.who, status: v.status, statusLabel: v.status === 'waiting' && v.owner && !me ? `Waiting on ${v.owner}` : RF_STATUS[v.status], cat: v.cat, due: v.due, late: v.status !== 'done' && !!v.due && v.due < todayK(), pid: v.pid || '', aid: v.aid || '', req: v.req, checks: v.checks, checkN: v.checks.length, checkOk: ok, notes: v.notes, done: v.status === 'done', doneAt: v.doneAt ? keyOf(new Date(v.doneAt)) : '' };
 }
 function rxReport() {
   const rows = rxRows(), recent = RFV.status === 'open' && RX.recent ? rxRecentRows() : [];
@@ -1359,8 +1377,10 @@ function rxReport() {
   const open = rows.filter(v => v.status !== 'done'), tk = todayK(), wk = keyOf(addDays(todayD(), 7));
   const asOfLong = 'As of ' + new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const stats = [[open.length, 'Open'], [open.filter(v => v.pri === 1).length, 'Urgent', true], [open.filter(v => v.due && v.due < tk).length, 'Past due', true], [open.filter(v => v.due && v.due >= tk && v.due <= wk).length, 'Due in the next 7 days'], [open.filter(v => v.status === 'doing').length, 'In progress'], [open.filter(v => v.status === 'waiting').length, 'Waiting'], [recent.length + rows.filter(v => v.status === 'done').length, 'Completed' + (recent.length ? ' (30 days)' : '')]].filter(([n], i) => i === 0 || n > 0);
+  const people = rfWhoSort(open.flatMap(v => v.who)).map(n => [n, open.filter(v => v.who.includes(n)).length, rfPerson(n).color]);
+  const unassigned = open.filter(v => !v.who.length).length;
   const client = 'Rosamond Financial Group', reportName = RX.title || 'Open Items';
-  return { client, reportName, title: client, subtitle: [reportName, asOfLong, RX.by ? 'Prepared by ' + RX.by : ''].filter(Boolean).join(' · '), summary: stats.map(([n, l]) => `${n} ${l.toLowerCase()}`).join(' · '), asOfLong, preparedBy: RX.by, stats, groups, recent: recent.map(rxItem), opts: { checks: RX.checks, notes: RX.notes } };
+  return { client, reportName, title: client, subtitle: [reportName, asOfLong, RX.by ? 'Prepared by ' + RX.by : ''].filter(Boolean).join(' · '), summary: stats.map(([n, l]) => `${n} ${l.toLowerCase()}`).join(' · '), asOfLong, preparedBy: RX.by, stats, people, unassigned, byPerson: RFV.group === 'who', colorOf: Object.fromEntries(RF_TEAM.map(p => [p.name, p.color])), groups, recent: recent.map(rxItem), opts: { checks: RX.checks, notes: RX.notes } };
 }
 const rxFileName = ext => `Rosamond Financial Group - ${(RX.title || 'Open Items').replace(/[\\/:*?"<>|]+/g, '-')} - ${todayK()}.${ext}`;
 $('rfExport').addEventListener('click', openExport);
