@@ -385,6 +385,7 @@ async function loadSettings() {
   S.prefs = st && st.prefs && typeof st.prefs === 'object' ? st.prefs : (cache.get('prefs') || {});
   if (/^#[0-9a-f]{6}$/i.test(S.prefs.personalColor || '')) PERSONAL.color = S.prefs.personalColor;
   cache.set('prefs', S.prefs);
+  if (typeof renderHealth === 'function') try { renderHealth(); } catch {}
   if (st && Array.isArray(st.inboxes) && st.inboxes.length) { S.inboxes = st.inboxes; cache.set('inboxes', S.inboxes); }
   if (st && Array.isArray(st.dismissed_gaps)) { for (const k of st.dismissed_gaps) dismissed.add(k); try { localStorage.setItem('db:dismissedGaps', JSON.stringify([...dismissed])); } catch {} }
   if (!error) { S.cals = cals.map(c => ({ id: c.id, name: c.name, url: c.url, color: c.color, on: c.enabled, needs: c.needs_blocks !== false })); S.needsCol = cals.length === 0 || 'needs_blocks' in cals[0]; }
@@ -601,13 +602,14 @@ function showEvent(e) {
   $('evOv').classList.add('open');
 }
 function setView(v) {
-  const cal = v === 'calendar', rf = v === 'rfg';
-  $('dash').hidden = cal || rf; $('calView').hidden = !cal; $('rfgView').hidden = !rf; renderVotd();
-  $('navDash').setAttribute('aria-pressed', !cal && !rf); $('navCal').setAttribute('aria-pressed', cal); $('navRfg').setAttribute('aria-pressed', rf);
+  const cal = v === 'calendar', rf = v === 'rfg', hl = v === 'health';
+  $('dash').hidden = cal || rf || hl; $('calView').hidden = !cal; $('rfgView').hidden = !rf; $('healthView').hidden = !hl; renderVotd();
+  $('navDash').setAttribute('aria-pressed', !cal && !rf && !hl); $('navCal').setAttribute('aria-pressed', cal); $('navRfg').setAttribute('aria-pressed', rf); $('navHealth').setAttribute('aria-pressed', hl);
   if (cal) { CV.keepScroll = false; cvLoad(); }
   if (rf) renderRf();
+  if (hl) renderHealth();
 }
-const route = () => setView(location.hash === '#calendar' ? 'calendar' : location.hash === '#rosamond' ? 'rfg' : 'dash');
+const route = () => setView({ '#calendar': 'calendar', '#rosamond': 'rfg', '#health': 'health' }[location.hash] || 'dash');
 
 /* ---------- hours by business ---------- */
 // Meeting hours per calendar for what's on screen. Overlaps on one calendar count once;
@@ -815,12 +817,12 @@ $('feedReset').addEventListener('click', async () => {
 });
 $('feedCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(feedUrl()); toast('Link copied.'); } catch { $('feedUrl').select(); toast('Press Ctrl+C or Cmd+C to copy.'); } });
 $('backup').addEventListener('click', async () => {
-  const [t, p, c, st, ct, pr] = await Promise.all([sb.from('tasks').select('*'), sb.from('personal_events').select('*'), sb.from('calendars').select('*'), sb.from('settings').select('*').maybeSingle(), sb.from('client_tasks').select('*'), sb.from('prayers').select('*')]);
-  const data = { app: 'Day Book', exported: new Date().toISOString(), tasks: t.data || [], personal_events: p.data || [], calendars: c.data || [], settings: st.data || null, prayers: pr.data || [], client_tasks: ct.data || [] };
+  const [t, p, c, st, ct, pr, hw, hb] = await Promise.all([sb.from('tasks').select('*'), sb.from('personal_events').select('*'), sb.from('calendars').select('*'), sb.from('settings').select('*').maybeSingle(), sb.from('client_tasks').select('*'), sb.from('prayers').select('*'), sb.from('health_weights').select('*'), sb.from('health_bp').select('*')]);
+  const data = { app: 'Day Book', exported: new Date().toISOString(), tasks: t.data || [], personal_events: p.data || [], calendars: c.data || [], settings: st.data || null, prayers: pr.data || [], client_tasks: ct.data || [], health_weights: hw.data || [], health_bp: hb.data || [] };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `daybook-backup-${todayK()}.json`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  toast(`Backup downloaded: ${data.tasks.length} to-dos, ${data.personal_events.length} personal events, ${data.prayers.length} prayer requests, ${data.client_tasks.length} Rosamond tasks. It includes your calendar links, so keep the file private.`);
+  toast(`Backup downloaded: ${data.tasks.length} to-dos, ${data.personal_events.length} personal events, ${data.prayers.length} prayer requests, ${data.client_tasks.length} Rosamond tasks, ${data.health_weights.length} weigh-ins, ${data.health_bp.length} blood pressure readings. It includes your calendar links, so keep the file private.`);
 });
 
 // Restore: adds or updates rows from a backup file. Nothing that exists now is deleted.
@@ -833,14 +835,14 @@ $('restoreFile').addEventListener('change', async () => {
   if (!d || d.app !== 'Day Book' || !Array.isArray(d.tasks)) { restoreData = null; $('restoreMsg').textContent = 'That file is not a Day Book backup.'; $('restoreGo').hidden = true; return; }
   restoreData = d; $('restoreGo').hidden = false;
   const when = d.exported ? new Date(d.exported).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'an unknown date';
-  $('restoreMsg').textContent = `Backup from ${when}: ${d.tasks.length} to-dos, ${(d.personal_events || []).length} personal events, ${(d.prayers || []).length} prayer requests, ${(d.client_tasks || []).length} Rosamond tasks, ${(d.calendars || []).length} calendars${d.settings ? ', and your businesses' : ''}. Restoring adds anything missing and puts changed items back the way they were in the backup. Nothing you have now is deleted.`;
+  $('restoreMsg').textContent = `Backup from ${when}: ${d.tasks.length} to-dos, ${(d.personal_events || []).length} personal events, ${(d.prayers || []).length} prayer requests, ${(d.client_tasks || []).length} Rosamond tasks, ${(d.health_weights || []).length} weigh-ins, ${(d.health_bp || []).length} blood pressure readings, ${(d.calendars || []).length} calendars${d.settings ? ', and your businesses' : ''}. Restoring adds anything missing and puts changed items back the way they were in the backup. Nothing you have now is deleted.`;
 });
 $('restoreCancel').addEventListener('click', () => { restoreData = null; $('restoreBox').hidden = true; });
 $('restoreGo').addEventListener('click', async () => {
   const d = restoreData; if (!d) return;
   const uid = S.session.user.id, mine = r => ({ ...r, user_id: uid }); // works even if restored into a new account
   $('restoreGo').disabled = true; $('restoreMsg').textContent = 'Restoring…';
-  const steps = [['tasks', d.tasks], ['personal_events', d.personal_events || []], ['calendars', d.calendars || []], ['prayers', d.prayers || []], ...(Array.isArray(d.client_tasks) && d.client_tasks.length ? [['client_tasks', d.client_tasks]] : [])];
+  const steps = [['tasks', d.tasks], ['personal_events', d.personal_events || []], ['calendars', d.calendars || []], ['prayers', d.prayers || []], ...['client_tasks', 'health_weights', 'health_bp'].filter(k => Array.isArray(d[k]) && d[k].length).map(k => [k, d[k]])];
   try {
     for (const [table, rows] of steps) for (let i = 0; i < rows.length; i += 500) {
       const { error } = await sb.from(table).upsert(rows.slice(i, i + 500).map(mine));
@@ -849,7 +851,7 @@ $('restoreGo').addEventListener('click', async () => {
     if (d.settings) { const { error } = await sb.from('settings').upsert(mine(d.settings)); if (error) throw new Error('settings: ' + error.message); }
   } catch (e) { $('restoreMsg').textContent = 'Restore stopped: ' + e.message + '. Anything before that point was restored.'; $('restoreGo').disabled = false; return; }
   $('restoreGo').disabled = false; $('restoreBox').hidden = true; restoreData = null;
-  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers(), loadRf()]);
+  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers(), loadRf(), loadHealth()]);
   rebuildEvents(); CV.store = {}; renderAll(); refreshCalendars(); $('setOv').classList.remove('open');
   toast('Backup restored.');
 });
@@ -1066,6 +1068,7 @@ $('edBlock').addEventListener('click', () => {
 $('navDash').addEventListener('click', () => { if (location.hash) history.pushState(null, '', location.pathname); route(); });
 $('navCal').addEventListener('click', () => { location.hash = 'calendar'; });
 $('navRfg').addEventListener('click', () => { location.hash = 'rosamond'; });
+$('navHealth').addEventListener('click', () => { location.hash = 'health'; });
 $('sum').addEventListener('click', e => { if (e.target.id === 'rfLink') { RFV.status = 'open'; RFV.group = 'due'; rfSaveView(); location.hash = 'rosamond'; return; } if (e.target.id === 'gapLink') { CV.view = innerWidth < 700 ? 'day' : 'week'; CV.date = todayD(); location.hash = 'calendar'; route(); } });
 $('expandCal').addEventListener('click', () => { location.hash = 'calendar'; });
 window.addEventListener('hashchange', route);
@@ -1127,13 +1130,13 @@ $('areaSave').addEventListener('click', async () => {
 $('signOut').addEventListener('click', async () => { await sb.auth.signOut(); try { localStorage.clear(); } catch {} location.reload(); });
 $('refresh').addEventListener('click', () => { refreshCalendars(); if (!$('calView').hidden) { CV.store = {}; CV.keepScroll = true; cvLoad(true); } });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeEditor(); $('setOv').classList.remove('open'); $('evOv').classList.remove('open'); $('neOv').classList.remove('open'); $('ftOv').classList.remove('open'); closePrayer(); closeRf(); $('rxOv').classList.remove('open'); }
+  if (e.key === 'Escape') { closeEditor(); $('setOv').classList.remove('open'); $('evOv').classList.remove('open'); $('neOv').classList.remove('open'); $('ftOv').classList.remove('open'); closePrayer(); closeRf(); $('rxOv').classList.remove('open'); closeGoal(); }
   if (!$('calView').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !e.metaKey && !e.ctrlKey && !document.querySelector('.ov.open')) {
     if (e.key === 'ArrowLeft') cvStep(-1); else if (e.key === 'ArrowRight') cvStep(1); else if (e.key === 't') cvGo(null, todayD()); else if (e.key === 'd') cvGo('day'); else if (e.key === 'w') cvGo('week'); else if (e.key === 'm') cvGo('month');
   }
   if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('app').hidden) { e.preventDefault(); ($('rfgView').hidden ? $('q') : $('rfQ')).focus(); }
 });
-for (const ov of ['edOv', 'setOv', 'evOv', 'neOv', 'ftOv', 'prOv', 'rfOv', 'rxOv']) $(ov).addEventListener('click', e => { if (e.target.id === ov) { $(ov).classList.remove('open'); if (ov === 'edOv') editing = null; } });
+for (const ov of ['edOv', 'setOv', 'evOv', 'neOv', 'ftOv', 'prOv', 'rfOv', 'rxOv', 'hgOv']) $(ov).addEventListener('click', e => { if (e.target.id === ov) { $(ov).classList.remove('open'); if (ov === 'edOv') editing = null; } });
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault(); $('lgErr').hidden = true;
   const { error } = await sb.auth.signInWithPassword({ email: $('lgEmail').value.trim(), password: $('lgPass').value });
@@ -1407,6 +1410,265 @@ $('rxForm').addEventListener('submit', async e => {
   setTimeout(() => window.print(), 50);
 });
 
+/* ---------- Health: weight, goal weights, blood pressure ---------- */
+S.hw = []; S.hb = []; S.hlState = 'loading';
+const HL = Object.assign({ range: 90 }, cache.get('hlView') || {});
+const hlPrefs = () => (S.prefs && S.prefs.health) || {};
+const hwFromRow = r => ({ id: r.id, day: r.day, lbs: +r.lbs, note: r.note || '' });
+const hbFromRow = r => ({ id: r.id, at: Date.parse(r.taken_at), sys: +r.systolic, dia: +r.diastolic, pulse: r.pulse == null ? null : +r.pulse, note: r.note || '' });
+const hlMissing = e => /health_|PGRST205|42P01|schema cache|does not exist/i.test(e.message + ' ' + e.code);
+async function loadHealth() {
+  const [w, b] = await Promise.all([sb.from('health_weights').select('*').order('day'), sb.from('health_bp').select('*').order('taken_at')]);
+  if (w.error || b.error) { S.hlState = hlMissing(w.error || b.error) ? 'missing' : 'error'; renderHealth(); return; }
+  S.hw = w.data.map(hwFromRow); S.hb = b.data.map(hbFromRow); S.hlState = 'ready';
+  cache.set('hw', S.hw); cache.set('hb', S.hb); renderHealth();
+}
+function hlChanged() { S.hw.sort((a, b) => a.day.localeCompare(b.day)); S.hb.sort((a, b) => a.at - b.at); cache.set('hw', S.hw); cache.set('hb', S.hb); renderHealth(); }
+function hlFail(error, undo) { undo(); hlChanged(); banner(hlMissing(error) ? 'The health tracker needs its one-time Supabase setup (see the setup notes).' : 'Could not save: ' + error.message); }
+
+// AHA categories; when the two numbers fall in different categories, the higher one counts
+function bpCat(s, d) {
+  if (s > 180 || d > 120) return { k: 5, t: 'Very high' };
+  if (s >= 140 || d >= 90) return { k: 4, t: 'Stage 2' };
+  if (s >= 130 || d >= 80) return { k: 3, t: 'Stage 1' };
+  if (s >= 120) return { k: 2, t: 'Elevated' };
+  return { k: 1, t: 'Normal' };
+}
+const f1 = n => (Math.round(n * 10) / 10).toFixed(1);
+const sgn = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + f1(Math.abs(n));
+const shortDate = k => { const d = fromKey(k); return `${MO[d.getMonth()]} ${d.getDate()}` + (d.getFullYear() !== todayD().getFullYear() ? `, ${d.getFullYear()}` : ''); };
+const timeLabel = ms => { const d = new Date(ms); return `${MO[d.getMonth()]} ${d.getDate()}, ` + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
+const localDT = d => `${keyOf(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// trailing 7-day average for each weigh-in
+function hwAvg(list) {
+  return list.map((v, i) => { const from = keyOf(addDays(fromKey(v.day), -6)); let n = 0, t = 0; for (let j = i; j >= 0 && list[j].day >= from; j--) { n++; t += list[j].lbs; } return t / n; });
+}
+// pounds per week from a straight-line fit over the last 30 days (needs 5+ weigh-ins over a week or more)
+function hwPace() {
+  const from = keyOf(addDays(todayD(), -30)), pts = S.hw.filter(v => v.day >= from);
+  if (pts.length < 5) return null;
+  const xs = pts.map(v => (fromKey(v.day) - fromKey(pts[0].day)) / 864e5);
+  if (xs[xs.length - 1] < 7) return null;
+  const n = xs.length, mx = xs.reduce((a, b) => a + b) / n, my = pts.reduce((a, v) => a + v.lbs, 0) / n;
+  let sxy = 0, sxx = 0; xs.forEach((x, i) => { sxy += (x - mx) * (pts[i].lbs - my); sxx += (x - mx) ** 2; });
+  return sxx ? (sxy / sxx) * 7 : null;
+}
+function renderHealth() {
+  if (!$('healthView')) return;
+  $('hlSetup').hidden = S.hlState !== 'missing';
+  const w = S.hw, last = w[w.length - 1], avg = hwAvg(w);
+  // weight card
+  if (last) {
+    $('hwNow').textContent = f1(last.lbs);
+    $('hwWhen').textContent = last.day === todayK() ? 'Today' : shortDate(last.day);
+    const wk = w.filter(v => v.day <= keyOf(addDays(fromKey(last.day), -7))).pop();
+    const bits = [`7-day average ${f1(avg[avg.length - 1])}`];
+    if (wk) bits.push(`${sgn(last.lbs - wk.lbs)} vs ${shortDate(wk.day)}`);
+    const pace = hwPace(); if (pace != null) bits.push(`trend ${sgn(pace)} lbs/week`);
+    $('hwSub').textContent = bits.join(' · ');
+  } else { $('hwNow').textContent = '--'; $('hwWhen').textContent = ''; $('hwSub').textContent = 'Log your first weigh-in below.'; }
+  if (!$('hwDay').value) $('hwDay').value = todayK();
+  // goals
+  const goals = (hlPrefs().goals || []).slice().sort((a, b) => (a.by || '9999').localeCompare(b.by || '9999'));
+  const cur = last ? avg[avg.length - 1] : null, pace = hwPace();
+  $('hgList').innerHTML = goals.length ? goals.map(g => {
+    const start = g.start ?? (w[0] ? w[0].lbs : null), down = start == null || g.lbs <= start;
+    const reached = cur != null && (down ? cur <= g.lbs : cur >= g.lbs);
+    const left = cur == null ? null : Math.abs(cur - g.lbs);
+    const pct = start == null || cur == null || start === g.lbs ? 0 : Math.max(0, Math.min(1, (start - cur) / (start - g.lbs)));
+    let line = cur == null ? 'Log a weigh-in to see progress.' : reached ? 'Reached. Nice work.' : `${f1(left)} lbs to go`;
+    if (!reached && cur != null) {
+      if (g.by) {
+        const wks = (fromKey(g.by) - todayD()) / (7 * 864e5);
+        line += wks > 0 ? ` · needs ${f1(left / wks)} lbs/week to hit ${shortDate(g.by)}` : ` · target date ${shortDate(g.by)} has passed`;
+      }
+      if (pace != null && (down ? pace < -0.05 : pace > 0.05)) { const eta = addDays(todayD(), Math.round(left / Math.abs(pace) * 7)); line += ` · at your current trend, around ${shortDate(keyOf(eta))}`; }
+    }
+    return `<button type="button" class="goal" data-g="${esc(g.id)}"><span class="gt"><b>${esc(f1(g.lbs))} lbs</b>${g.name ? ` <span>${esc(g.name)}</span>` : ''}${g.by ? ` <span>by ${esc(shortDate(g.by))}</span>` : ''}<span class="gp">${Math.round(pct * 100)}%</span></span><span class="bar" role="img" aria-label="${Math.round(pct * 100)} percent of the way"><i style="width:${(pct * 100).toFixed(1)}%"></i></span><span class="gl">${esc(line)}</span></button>`;
+  }).join('') : '<p class="note">No goals yet. Add one to see progress and the pace you need.</p>';
+  // blood pressure card
+  const b = S.hb, lb = b[b.length - 1];
+  if (lb) {
+    const c = bpCat(lb.sys, lb.dia);
+    $('hbNow').textContent = `${lb.sys}/${lb.dia}`; $('hbWhen').textContent = timeLabel(lb.at);
+    $('hbCat').hidden = false; $('hbCat').textContent = c.t; $('hbCat').className = 'bpcat c' + c.k;
+    const wk = b.filter(v => v.at >= Date.now() - 7 * 864e5);
+    const bits = []; if (lb.pulse) bits.push(`pulse ${lb.pulse}`);
+    if (wk.length > 1) { const s = Math.round(wk.reduce((a, v) => a + v.sys, 0) / wk.length), d = Math.round(wk.reduce((a, v) => a + v.dia, 0) / wk.length); bits.push(`7-day average ${s}/${d} (${wk.length} readings, ${bpCat(s, d).t.toLowerCase()})`); }
+    $('hbSub').textContent = bits.join(' · ');
+    $('hbWarn').hidden = c.k !== 5 || Date.now() - lb.at > 864e5;
+  } else { $('hbNow').textContent = '--/--'; $('hbWhen').textContent = ''; $('hbCat').hidden = true; $('hbSub').textContent = 'Log a reading below. Pulse is optional.'; $('hbWarn').hidden = true; }
+  if (!$('hbAt').value) $('hbAt').value = localDT(new Date());
+  // range chips
+  $('hlRange').innerHTML = [[30, '30 days'], [90, '90 days'], [365, '1 year'], [0, 'All']].map(([n, t]) => `<button class="chip" type="button" data-r="${n}" aria-pressed="${HL.range === n}">${t}</button>`).join('');
+  if (!$('healthView').hidden) { drawWeight(); drawBP(); }
+  // logs
+  const wl = w.slice().reverse(), bl = b.slice().reverse();
+  const more = (n, k) => n > HL[k] ? `<button class="lnk hlmore" type="button" data-more="${k}">Show more</button>` : '';
+  HL.wMax = HL.wMax || 14; HL.bMax = HL.bMax || 14;
+  $('hwLog').innerHTML = wl.length ? `<table class="hltab"><thead><tr><th>Date</th><th>Weight</th><th>Change</th><th>7-day avg</th><th><span class="vh">Actions</span></th></tr></thead><tbody>${wl.slice(0, HL.wMax).map(v => { const i = w.indexOf(v), prev = w[i - 1]; return `<tr><td>${esc(shortDate(v.day))}</td><td><b>${f1(v.lbs)}</b></td><td class="${prev && v.lbs < prev.lbs ? 'down' : ''}">${prev ? sgn(v.lbs - prev.lbs) : ''}</td><td>${f1(avg[i])}</td><td class="act"><button class="lnk" type="button" data-hw-edit="${esc(v.id)}">Edit</button><button class="lnk" type="button" data-hw-del="${esc(v.id)}">Delete</button></td></tr>`; }).join('')}</tbody></table>${more(wl.length, 'wMax')}` : '<p class="note">No weigh-ins yet.</p>';
+  $('hbLog').innerHTML = bl.length ? `<table class="hltab"><thead><tr><th>When</th><th>Reading</th><th>Pulse</th><th>Category</th><th><span class="vh">Actions</span></th></tr></thead><tbody>${bl.slice(0, HL.bMax).map(v => { const c = bpCat(v.sys, v.dia); return `<tr><td>${esc(timeLabel(v.at))}</td><td><b>${v.sys}/${v.dia}</b></td><td>${v.pulse ?? ''}</td><td><span class="bpcat c${c.k}">${c.t}</span></td><td class="act"><button class="lnk" type="button" data-hb-edit="${esc(v.id)}">Edit</button><button class="lnk" type="button" data-hb-del="${esc(v.id)}">Delete</button></td></tr>`; }).join('')}</tbody></table>${more(bl.length, 'bMax')}` : '<p class="note">No readings yet.</p>';
+}
+
+/* charts: plain SVG, one y-axis each, crosshair tooltip */
+const NS = 'http://www.w3.org/2000/svg';
+function niceTicks(lo, hi, n = 5) {
+  const span = hi - lo || 1, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag;
+  const t = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) t.push(+v.toFixed(6)); return t;
+}
+function chartFrame(box, xs, lo, hi, opts) {
+  const W = Math.max(280, box.clientWidth), H = opts.h || 260, m = { l: 44, r: opts.r || 70, t: 14, b: 28 };
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), xspan = x1 - x0 || 864e5;
+  const X = v => m.l + (v - x0) / xspan * (W - m.l - m.r), Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  let g = '';
+  for (const t of niceTicks(lo, hi, 5)) g += `<line class="gr" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text class="ax" x="${m.l - 8}" y="${Y(t) + 4}" text-anchor="end">${t}</text>`;
+  // x labels: about one per 110px
+  const days = xspan / 864e5, nLab = Math.max(2, Math.floor((W - m.l - m.r) / 110));
+  for (let i = 0; i <= nLab; i++) { const v = x0 + xspan * i / nLab, d = new Date(v); g += `<text class="ax" x="${X(v)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === nLab ? 'end' : 'middle'}">${days > 400 ? MO[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) : MO[d.getMonth()] + ' ' + d.getDate()}</text>`; }
+  return { W, H, m, X, Y, g };
+}
+function hover(box, f, pts, label) {
+  // pts: [{x, ys:[y...]}] in data units; label(i) -> lines of text
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip'), cross = svg.querySelector('.cross'), dots = svg.querySelectorAll('.hd');
+  const at = ev => { const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (f.W / r.width); let bi = 0, bd = Infinity; pts.forEach((p, i) => { const dd = Math.abs(f.X(p.x) - px); if (dd < bd) { bd = dd; bi = i; } }); return bi; };
+  const show = i => {
+    const p = pts[i], cx = f.X(p.x);
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.style.opacity = 1;
+    dots.forEach((d, k) => { if (p.ys[k] == null) { d.style.opacity = 0; return; } d.setAttribute('cx', cx); d.setAttribute('cy', f.Y(p.ys[k])); d.style.opacity = 1; });
+    tip.replaceChildren(...label(i).map((t, k) => { const e = document.createElement(k ? 'div' : 'b'); e.textContent = t; return e; }));
+    tip.hidden = false;
+    const bw = box.clientWidth, tw = tip.offsetWidth, left = cx / f.W * bw;
+    tip.style.left = Math.max(0, Math.min(bw - tw, left + (left > bw / 2 ? -tw - 12 : 12))) + 'px';
+  };
+  const hide = () => { tip.hidden = true; cross.style.opacity = 0; dots.forEach(d => { d.style.opacity = 0; }); };
+  svg.addEventListener('pointermove', e => show(at(e)));
+  svg.addEventListener('pointerleave', hide);
+  let ki = pts.length - 1;
+  svg.addEventListener('focus', () => show(ki)); svg.addEventListener('blur', hide);
+  svg.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); ki = Math.max(0, Math.min(pts.length - 1, ki + (e.key === 'ArrowLeft' ? -1 : 1))); show(ki); } });
+}
+const hlFrom = () => HL.range ? addDays(todayD(), -HL.range + 1).getTime() : -Infinity;
+function drawWeight() {
+  const box = $('hcW'), all = S.hw, avgAll = hwAvg(all), from = hlFrom();
+  const idx = all.map((v, i) => i).filter(i => fromKey(all[i].day).getTime() >= from);
+  const goals = hlPrefs().goals || [];
+  $('hcwLeg').innerHTML = idx.length ? '<span><i class="lg dot s1"></i>Daily weigh-in</span><span><i class="lg line s1"></i>7-day average</span>' + (goals.length ? '<span><i class="lg dash"></i>Goal</span>' : '') : '';
+  if (idx.length < 2) { box.innerHTML = `<p class="note chartempty">${all.length ? 'Not enough weigh-ins in this range for a chart yet. Pick a longer range or keep logging.' : 'Your weight trend will show here after a couple of weigh-ins.'}</p>`; return; }
+  const pts = idx.map(i => ({ x: fromKey(all[i].day).getTime(), lbs: all[i].lbs, avg: avgAll[i], day: all[i].day }));
+  let lo = Math.min(...pts.map(p => p.lbs)), hi = Math.max(...pts.map(p => p.lbs));
+  const near = goals.filter(g => g.lbs > lo - 25 && g.lbs < hi + 25); // keep far-off goals from flattening the line
+  for (const g of near) { lo = Math.min(lo, g.lbs); hi = Math.max(hi, g.lbs); }
+  const pad = Math.max(1, (hi - lo) * 0.12); lo = Math.floor(lo - pad); hi = Math.ceil(hi + pad);
+  const f = chartFrame(box, pts.map(p => p.x), lo, hi, {});
+  let s = f.g;
+  for (const g of near) s += `<line class="goalln" x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${f.Y(g.lbs)}" y2="${f.Y(g.lbs)}"/><text class="lab" x="${f.W - f.m.r + 6}" y="${f.Y(g.lbs) + 4}">Goal ${f1(g.lbs)}</text>`;
+  const far = goals.filter(g => !near.includes(g)); if (far.length) s += `<text class="ax" x="${f.W - f.m.r + 6}" y="${f.Y(lo) - 4}">Goal ${f1(far[0].lbs)} ${far[0].lbs < lo ? '↓' : '↑'}</text>`;
+  const r = pts.length > 120 ? 2 : 3.5;
+  for (const p of pts) s += `<circle class="wdot" cx="${f.X(p.x)}" cy="${f.Y(p.lbs)}" r="${r}"/>`;
+  s += `<path class="ln s1" d="${pts.map((p, i) => (i ? 'L' : 'M') + f.X(p.x).toFixed(1) + ' ' + f.Y(p.avg).toFixed(1)).join('')}"/>`;
+  const lp = pts[pts.length - 1];
+  const goalY = near.map(g => f.Y(g.lbs)); let ly = f.Y(lp.avg) + 4; if (goalY.some(y => Math.abs(y + 4 - ly) < 14)) ly += ly > f.H / 2 ? -14 : 14;
+  s += `<text class="lab strong" x="${f.X(lp.x) + 8}" y="${ly}">${f1(lp.avg)}</text>`;
+  s += `<line class="cross" x1="0" x2="0" y1="${f.m.t}" y2="${f.H - f.m.b}"/><circle class="hd s1f" r="5"/><circle class="hd s1f" r="4"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${f.W} ${f.H}" width="100%" height="${f.H}" tabindex="0" role="img" aria-label="Weight chart, ${pts.length} weigh-ins from ${shortDate(pts[0].day)} to ${shortDate(lp.day)}, latest 7-day average ${f1(lp.avg)} pounds. Use the arrow keys to read values. The weight log below lists every entry.">${s}</svg><div class="tip" hidden></div>`;
+  hover(box, f, pts.map(p => ({ x: p.x, ys: [p.lbs, p.avg] })), i => [shortDate(pts[i].day), `Weight ${f1(pts[i].lbs)} lbs`, `7-day average ${f1(pts[i].avg)}`]);
+}
+function drawBP() {
+  const box = $('hcB'), from = hlFrom(), pts = S.hb.filter(v => v.at >= from);
+  $('hcbLeg').innerHTML = pts.length ? '<span><i class="lg line s1"></i>Systolic (top)</span><span><i class="lg line s2"></i>Diastolic (bottom)</span><span><i class="lg dash"></i>130/80, stage 1 starts</span>' : '';
+  if (pts.length < 2) { box.innerHTML = `<p class="note chartempty">${S.hb.length ? 'Not enough readings in this range for a chart yet.' : 'Your blood pressure trend will show here after a couple of readings.'}</p>`; return; }
+  let lo = Math.min(...pts.map(p => p.dia), 80), hi = Math.max(...pts.map(p => p.sys), 130);
+  lo = Math.floor((lo - 8) / 10) * 10; hi = Math.ceil((hi + 8) / 10) * 10;
+  const f = chartFrame(box, pts.map(p => p.at), lo, hi, { r: 56 });
+  let s = f.g;
+  for (const v of [130, 80]) s += `<line class="goalln" x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${f.Y(v)}" y2="${f.Y(v)}"/>`;
+  const line = (k, cls) => `<path class="ln ${cls}" d="${pts.map((p, i) => (i ? 'L' : 'M') + f.X(p.at).toFixed(1) + ' ' + f.Y(p[k]).toFixed(1)).join('')}"/>` + (pts.length <= 60 ? pts.map(p => `<circle class="pt ${cls}f" cx="${f.X(p.at)}" cy="${f.Y(p[k])}" r="4"/>`).join('') : '');
+  s += line('sys', 's1') + line('dia', 's2');
+  const lp = pts[pts.length - 1];
+  s += `<text class="lab strong" x="${f.X(lp.at) + 8}" y="${f.Y(lp.sys) + 4}">${lp.sys}</text><text class="lab strong" x="${f.X(lp.at) + 8}" y="${f.Y(lp.dia) + 4}">${lp.dia}</text>`;
+  s += `<line class="cross" x1="0" x2="0" y1="${f.m.t}" y2="${f.H - f.m.b}"/><circle class="hd s1f" r="5"/><circle class="hd s2f" r="5"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${f.W} ${f.H}" width="100%" height="${f.H}" tabindex="0" role="img" aria-label="Blood pressure chart, ${pts.length} readings, latest ${lp.sys} over ${lp.dia}. Use the arrow keys to read values. The blood pressure log below lists every reading.">${s}</svg><div class="tip" hidden></div>`;
+  hover(box, f, pts.map(p => ({ x: p.at, ys: [p.sys, p.dia] })), i => { const p = pts[i]; return [timeLabel(p.at), `${p.sys}/${p.dia} mmHg · ${bpCat(p.sys, p.dia).t}`, ...(p.pulse ? [`Pulse ${p.pulse}`] : [])]; });
+}
+
+/* entry and editing */
+let hbEditing = null;
+$('hwForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const day = $('hwDay').value || todayK(), lbs = Math.round(+$('hwLbs').value * 10) / 10;
+  if (!(lbs > 0 && lbs < 1500)) return;
+  const old = S.hw.find(v => v.day === day), v = { id: old ? old.id : crypto.randomUUID(), day, lbs, note: old ? old.note : '' };
+  S.hw = S.hw.filter(x => x.day !== day).concat(v); hlChanged();
+  sb.from('health_weights').upsert({ id: v.id, day, lbs, note: v.note }).then(({ error }) => { if (error) hlFail(error, () => { S.hw = S.hw.filter(x => x.id !== v.id).concat(old ? [old] : []); }); });
+  toast(old ? `Updated ${shortDate(day)} to ${f1(lbs)} lbs.` : `Saved ${f1(lbs)} lbs for ${shortDate(day)}.`, old ? () => { S.hw = S.hw.filter(x => x.id !== v.id).concat(old); hlChanged(); sb.from('health_weights').upsert({ id: old.id, day: old.day, lbs: old.lbs, note: old.note }).then(() => {}); } : () => hwDelete(v.id, true));
+  $('hwLbs').value = ''; $('hwDay').value = todayK(); $('hwGo').textContent = 'Save';
+});
+function hwDelete(id, quiet) {
+  const v = S.hw.find(x => x.id === id); if (!v) return;
+  S.hw = S.hw.filter(x => x.id !== id); hlChanged();
+  sb.from('health_weights').delete().eq('id', id).then(({ error }) => { if (error) hlFail(error, () => { S.hw.push(v); }); });
+  if (!quiet) toast(`Deleted ${shortDate(v.day)} weigh-in.`, () => { S.hw.push(v); hlChanged(); sb.from('health_weights').upsert({ id: v.id, day: v.day, lbs: v.lbs, note: v.note }).then(() => {}); });
+}
+$('hbForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const sys = Math.round(+$('hbSys').value), dia = Math.round(+$('hbDia').value), pulse = $('hbPulse').value ? Math.round(+$('hbPulse').value) : null;
+  if (!(sys >= 40 && sys <= 300 && dia >= 20 && dia <= 200) || (pulse != null && !(pulse >= 20 && pulse <= 250))) { banner('Check the numbers: top 40 to 300, bottom 20 to 200, pulse 20 to 250.'); return; }
+  if (dia >= sys) { banner('The top number (systolic) should be higher than the bottom number (diastolic).'); return; }
+  const at = $('hbAt').value ? new Date($('hbAt').value).getTime() : Date.now();
+  const old = hbEditing ? S.hb.find(x => x.id === hbEditing) : null;
+  const v = { id: old ? old.id : crypto.randomUUID(), at, sys, dia, pulse, note: old ? old.note : '' };
+  S.hb = S.hb.filter(x => x.id !== v.id).concat(v); hlChanged();
+  sb.from('health_bp').upsert({ id: v.id, taken_at: new Date(at).toISOString(), systolic: sys, diastolic: dia, pulse, note: v.note }).then(({ error }) => { if (error) hlFail(error, () => { S.hb = S.hb.filter(x => x.id !== v.id).concat(old ? [old] : []); }); });
+  toast(`${old ? 'Updated' : 'Saved'} ${sys}/${dia}.`);
+  hbEditing = null; $('hbSys').value = ''; $('hbDia').value = ''; $('hbPulse').value = ''; $('hbAt').value = localDT(new Date()); $('hbGo').textContent = 'Save';
+});
+function hbDelete(id) {
+  const v = S.hb.find(x => x.id === id); if (!v) return;
+  S.hb = S.hb.filter(x => x.id !== id); hlChanged();
+  const row = { id: v.id, taken_at: new Date(v.at).toISOString(), systolic: v.sys, diastolic: v.dia, pulse: v.pulse, note: v.note };
+  sb.from('health_bp').delete().eq('id', id).then(({ error }) => { if (error) hlFail(error, () => { S.hb.push(v); }); });
+  toast(`Deleted ${v.sys}/${v.dia} reading.`, () => { S.hb.push(v); hlChanged(); sb.from('health_bp').upsert(row).then(() => {}); });
+}
+$('healthView').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.r != null) { HL.range = +t.dataset.r; cache.set('hlView', { range: HL.range }); renderHealth(); return; }
+  if (t.dataset.more) { HL[t.dataset.more] += 30; renderHealth(); return; }
+  if (t.dataset.hwEdit) { const v = S.hw.find(x => x.id === t.dataset.hwEdit); if (v) { $('hwDay').value = v.day; $('hwLbs').value = v.lbs; $('hwGo').textContent = 'Update'; $('hwLbs').focus(); $('hwForm').scrollIntoView({ block: 'center', behavior: 'smooth' }); } return; }
+  if (t.dataset.hwDel) { hwDelete(t.dataset.hwDel); return; }
+  if (t.dataset.hbEdit) { const v = S.hb.find(x => x.id === t.dataset.hbEdit); if (v) { hbEditing = v.id; $('hbAt').value = localDT(new Date(v.at)); $('hbSys').value = v.sys; $('hbDia').value = v.dia; $('hbPulse').value = v.pulse ?? ''; $('hbGo').textContent = 'Update'; $('hbSys').focus(); $('hbForm').scrollIntoView({ block: 'center', behavior: 'smooth' }); } return; }
+  if (t.dataset.hbDel) { hbDelete(t.dataset.hbDel); return; }
+  if (t.dataset.g) { openGoal(t.dataset.g); return; }
+});
+
+/* goals live in settings.prefs.health.goals */
+let hgEditing = null;
+async function saveHealthPrefs(goals) {
+  S.prefs = { ...(S.prefs || {}), health: { ...hlPrefs(), goals } }; cache.set('prefs', S.prefs); renderHealth();
+  if (S.prefsCol === false || !S.session) { banner('Goal saved on this device only. Run the one-time Supabase update for settings to keep it everywhere.'); return; }
+  const { error } = await sb.from('settings').upsert({ user_id: S.session.user.id, prefs: S.prefs, updated_at: new Date().toISOString() });
+  if (error) banner('Could not save the goal: ' + error.message);
+}
+function openGoal(id) {
+  const g = (hlPrefs().goals || []).find(x => x.id === id); hgEditing = g ? g.id : null;
+  const last = S.hw[S.hw.length - 1];
+  $('hgLbs').value = g ? g.lbs : ''; $('hgBy').value = g ? g.by || '' : ''; $('hgName').value = g ? g.name || '' : '';
+  $('hgStart').value = g ? (g.start ?? '') : last ? last.lbs : ''; $('hgDel').hidden = !g;
+  $('hgOv').classList.add('open'); setTimeout(() => $('hgLbs').focus(), 0);
+}
+const closeGoal = () => { $('hgOv').classList.remove('open'); hgEditing = null; };
+$('hgAdd').addEventListener('click', () => openGoal(null));
+$('hgCancel').addEventListener('click', closeGoal);
+$('hgDel').addEventListener('click', () => { const id = hgEditing, list = hlPrefs().goals || [], g = list.find(x => x.id === id); closeGoal(); saveHealthPrefs(list.filter(x => x.id !== id)); toast('Goal deleted.', () => saveHealthPrefs([...(hlPrefs().goals || []), g])); });
+$('hgForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const lbs = Math.round(+$('hgLbs').value * 10) / 10; if (!(lbs > 0)) return;
+  const st = $('hgStart').value ? Math.round(+$('hgStart').value * 10) / 10 : null;
+  const g = { id: hgEditing || crypto.randomUUID(), lbs, by: $('hgBy').value || null, name: $('hgName').value.trim(), start: st, set: todayK() };
+  const list = (hlPrefs().goals || []).filter(x => x.id !== g.id).concat(g);
+  closeGoal(); saveHealthPrefs(list);
+});
+let hlResizeT; window.addEventListener('resize', () => { clearTimeout(hlResizeT); hlResizeT = setTimeout(() => { if (!$('healthView').hidden) { drawWeight(); drawBP(); } }, 150); });
+
 /* ---------- boot ---------- */
 let started = false;
 async function start(session) {
@@ -1430,9 +1692,11 @@ async function start(session) {
   S.rf = (cache.get('rf') || []).filter(v => v && v.id).map(v => ({ status: 'todo', pri: 3, cat: '', req: '', owner: '', notes: '', pid: '', aid: '', ...v, who: Array.isArray(v.who) ? v.who : [], checks: Array.isArray(v.checks) ? v.checks : [] }));
   if (S.rf.length) S.rfState = 'cached';
   try { renderRf(); } catch (e) { console.error(e); S.rf = []; cache.set('rf', []); }
+  S.hw = (cache.get('hw') || []).filter(v => v && v.day && v.lbs > 0); S.hb = (cache.get('hb') || []).filter(v => v && v.at && v.sys);
+  if (S.hw.length || S.hb.length) S.hlState = 'cached';
   renderHeader();
   loadVotd();
-  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers(), loadRf()]);
+  await Promise.all([loadSettings(), loadTasks(), loadPersonal(), loadPrayers(), loadRf(), loadHealth()]);
   rebuildEvents();
   renderAll();
   if (!$('calView').hidden) cvLoad();
@@ -1445,6 +1709,14 @@ async function start(session) {
     if (p.eventType === 'DELETE') S.prayers = S.prayers.filter(v => v.id !== p.old.id);
     else { const v = prFromRow(p.new), i = S.prayers.findIndex(x => x.id === v.id); if (i >= 0) S.prayers[i] = { ...v, prevLast: S.prayers[i].prevLast }; else S.prayers.push(v); }
     cache.set('prayers', S.prayers); renderPrayers();
+  }).on('postgres_changes', { event: '*', schema: 'public', table: 'health_weights' }, p => {
+    S.hw = S.hw.filter(v => v.id !== (p.old && p.old.id) && v.id !== (p.new && p.new.id));
+    if (p.eventType !== 'DELETE') { S.hw = S.hw.filter(v => v.day !== p.new.day); S.hw.push(hwFromRow(p.new)); }
+    hlChanged();
+  }).on('postgres_changes', { event: '*', schema: 'public', table: 'health_bp' }, p => {
+    S.hb = S.hb.filter(v => v.id !== (p.old && p.old.id) && v.id !== (p.new && p.new.id));
+    if (p.eventType !== 'DELETE') S.hb.push(hbFromRow(p.new));
+    hlChanged();
   }).on('postgres_changes', { event: '*', schema: 'public', table: 'client_tasks' }, p => {
     if (p.eventType === 'DELETE') S.rf = S.rf.filter(v => v.id !== p.old.id);
     else if (p.new.client === RF_CLIENT) { const v = rfFromRow(p.new), i = S.rf.findIndex(x => x.id === v.id); if (i >= 0) S.rf[i] = v; else S.rf.push(v); }
@@ -1458,7 +1730,7 @@ async function start(session) {
   setInterval(() => refreshCalendars(), 15 * 60000);
   let lastDay = todayK();
   setInterval(() => { if (todayK() !== lastDay) { lastDay = todayK(); refreshCalendars(); loadVotd(); } }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadTasks(); loadPrayers(); loadRf(); loadPersonal().then(personalChanged); if (Date.now() - (S.calAt || 0) > 5 * 60000) refreshCalendars(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadTasks(); loadPrayers(); loadRf(); loadHealth(); loadPersonal().then(personalChanged); if (Date.now() - (S.calAt || 0) > 5 * 60000) refreshCalendars(); } });
 }
 
 (async () => {

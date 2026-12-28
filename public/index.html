@@ -42,7 +42,7 @@
       <p class="vref"><span id="vtRef"></span> <a id="vtLink" href="https://www.bible.com/verse-of-the-day" target="_blank" rel="noopener">Read on Bible.com</a></p>
     </section>
     <div class="tools">
-      <div class="seg" role="tablist" aria-label="View"><button class="chip" type="button" id="navDash" aria-pressed="true">Dashboard</button><button class="chip" type="button" id="navCal" aria-pressed="false">Calendar</button><button class="chip" type="button" id="navRfg" aria-pressed="false">Rosamond</button></div>
+      <div class="seg" role="tablist" aria-label="View"><button class="chip" type="button" id="navDash" aria-pressed="true">Dashboard</button><button class="chip" type="button" id="navCal" aria-pressed="false">Calendar</button><button class="chip" type="button" id="navRfg" aria-pressed="false">Rosamond</button><button class="chip" type="button" id="navHealth" aria-pressed="false">Health</button></div>
       <button class="btn" id="refresh" type="button">Refresh calendars</button>
       <button class="btn" id="openSettings" type="button">Settings</button>
     </div>
@@ -101,6 +101,46 @@
   <p class="note" id="cStatus"></p>
   <div class="hrs" id="cHours" aria-label="Meeting hours by calendar"></div>
   <div id="cBody"></div>
+</section>
+<section id="healthView" hidden aria-labelledby="hlH">
+  <h2 id="hlH" class="hlh">Health</h2>
+  <div id="hlSetup" class="empty" hidden><p>One-time setup: run the health tracker SQL in Supabase (it is at the end of supabase/schema.sql), then refresh.</p></div>
+  <div class="hlcards">
+    <section class="hlcard" aria-labelledby="hwH">
+      <div class="hlct"><h3 id="hwH">Weight</h3><span class="note" id="hwWhen"></span></div>
+      <div class="hlbig"><b id="hwNow">--</b><span>lbs</span></div>
+      <p class="hlsub" id="hwSub"></p>
+      <form class="hlform" id="hwForm" autocomplete="off">
+        <input type="date" id="hwDay" aria-label="Date">
+        <input type="number" id="hwLbs" step="0.1" min="50" max="1000" inputmode="decimal" placeholder="Weight (lbs)" aria-label="Weight in pounds" required>
+        <button class="btn pri" type="submit" id="hwGo">Save</button>
+      </form>
+      <div class="hlgoals">
+        <div class="hlct"><h4>Goals</h4><button class="lnk" type="button" id="hgAdd">Add a goal</button></div>
+        <div id="hgList"></div>
+      </div>
+    </section>
+    <section class="hlcard" aria-labelledby="hbH">
+      <div class="hlct"><h3 id="hbH">Blood pressure</h3><span class="note" id="hbWhen"></span></div>
+      <div class="hlbig"><b id="hbNow">--/--</b><span>mmHg</span><span class="bpcat" id="hbCat" hidden></span></div>
+      <p class="hlsub" id="hbSub"></p>
+      <p class="hlwarn" id="hbWarn" hidden>That reading is very high (over 180 top number or over 120 bottom number). Wait five minutes and measure again. If it is still that high and you have chest pain, shortness of breath, back pain, numbness, weakness, vision changes or trouble speaking, call 911. If it is still that high without those symptoms, contact your doctor right away.</p>
+      <form class="hlform bp" id="hbForm" autocomplete="off">
+        <input type="datetime-local" id="hbAt" aria-label="Date and time">
+        <span class="bpin"><input type="number" id="hbSys" min="40" max="300" inputmode="numeric" placeholder="Top" aria-label="Systolic (top number)" required><i>/</i><input type="number" id="hbDia" min="20" max="200" inputmode="numeric" placeholder="Bottom" aria-label="Diastolic (bottom number)" required></span>
+        <input type="number" id="hbPulse" min="20" max="250" inputmode="numeric" placeholder="Pulse" aria-label="Pulse (optional)">
+        <button class="btn pri" type="submit" id="hbGo">Save</button>
+      </form>
+      <p class="note hlref">Categories follow the American Heart Association: normal under 120/80, elevated 120 to 129 over under 80, stage 1 130 to 139 or 80 to 89, stage 2 140 or higher or 90 or higher.</p>
+    </section>
+  </div>
+  <div class="hlrange chips" id="hlRange" role="toolbar" aria-label="Chart range"></div>
+  <section class="hlchart" aria-labelledby="hcwH"><div class="hlct"><h3 id="hcwH">Weight trend</h3><div class="hlleg" id="hcwLeg"></div></div><div class="chartbox" id="hcW"></div></section>
+  <section class="hlchart" aria-labelledby="hcbH"><div class="hlct"><h3 id="hcbH">Blood pressure trend</h3><div class="hlleg" id="hcbLeg"></div></div><div class="chartbox" id="hcB"></div></section>
+  <div class="hllogs">
+    <section aria-labelledby="hlwlH"><h3 id="hlwlH">Weight log</h3><div id="hwLog"></div></section>
+    <section aria-labelledby="hlblH"><h3 id="hlblH">Blood pressure log</h3><div id="hbLog"></div></section>
+  </div>
 </section>
 <section id="rfgView" hidden aria-labelledby="rfH">
   <div class="rfhead">
@@ -182,6 +222,20 @@
     <label class="chkl"><input type="checkbox" id="rxNotes"> Include notes <span class="note">(leave off if they have internal details)</span></label>
     <p class="note" id="rxHint"></p>
     <div class="acts"><span class="sp"></span><button class="btn" type="button" id="rxCancel">Cancel</button><button class="btn pri" type="submit" id="rxGo">Export</button></div>
+  </form>
+</div>
+
+<div class="ov" id="hgOv" role="dialog" aria-modal="true" aria-labelledby="hgH">
+  <form class="dlg" id="hgForm">
+    <h2 id="hgH">Goal weight</h2>
+    <div class="row2">
+      <label class="fld">Goal (lbs)<input type="number" id="hgLbs" step="0.1" min="50" max="1000" inputmode="decimal" required></label>
+      <label class="fld">Reach it by<input type="date" id="hgBy"></label>
+    </div>
+    <label class="fld">Name (optional)<input type="text" id="hgName" placeholder="e.g. Spring goal, Under 200"></label>
+    <label class="fld">Starting weight<input type="number" id="hgStart" step="0.1" min="50" max="1000" inputmode="decimal"></label>
+    <p class="note">Progress is measured from the starting weight. It defaults to your weight on the day you set the goal.</p>
+    <div class="acts"><button class="btn warn" type="button" id="hgDel">Delete</button><span class="sp"></span><button class="btn" type="button" id="hgCancel">Cancel</button><button class="btn pri" type="submit">Save</button></div>
   </form>
 </div>
 
