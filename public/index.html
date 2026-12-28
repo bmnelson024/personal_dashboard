@@ -122,16 +122,14 @@
     </section>
     <section class="hlcard" aria-labelledby="hbH">
       <div class="hlct"><h3 id="hbH">Blood pressure</h3><span class="note" id="hbWhen"></span></div>
-      <div class="hlbig"><b id="hbNow">--/--</b><span>mmHg</span><span class="bpcat" id="hbCat" hidden></span></div>
+      <div class="hlbig"><b id="hbNow">--/--</b><span>mmHg</span></div>
       <p class="hlsub" id="hbSub"></p>
-      <p class="hlwarn" id="hbWarn" hidden>That reading is very high (over 180 top number or over 120 bottom number). Wait five minutes and measure again. If it is still that high and you have chest pain, shortness of breath, back pain, numbness, weakness, vision changes or trouble speaking, call 911. If it is still that high without those symptoms, contact your doctor right away.</p>
       <form class="hlform bp" id="hbForm" autocomplete="off">
         <input type="datetime-local" id="hbAt" aria-label="Date and time">
         <span class="bpin"><input type="number" id="hbSys" min="40" max="300" inputmode="numeric" placeholder="Top" aria-label="Systolic (top number)" required><i>/</i><input type="number" id="hbDia" min="20" max="200" inputmode="numeric" placeholder="Bottom" aria-label="Diastolic (bottom number)" required></span>
         <input type="number" id="hbPulse" min="20" max="250" inputmode="numeric" placeholder="Pulse" aria-label="Pulse (optional)">
         <button class="btn pri" type="submit" id="hbGo">Save</button>
       </form>
-      <p class="note hlref">Categories follow the American Heart Association: normal under 120/80, elevated 120 to 129 over under 80, stage 1 130 to 139 or 80 to 89, stage 2 140 or higher or 90 or higher.</p>
     </section>
   </div>
   <div class="hlrange chips" id="hlRange" role="toolbar" aria-label="Chart range"></div>

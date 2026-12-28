@@ -1426,14 +1426,6 @@ async function loadHealth() {
 function hlChanged() { S.hw.sort((a, b) => a.day.localeCompare(b.day)); S.hb.sort((a, b) => a.at - b.at); cache.set('hw', S.hw); cache.set('hb', S.hb); renderHealth(); }
 function hlFail(error, undo) { undo(); hlChanged(); banner(hlMissing(error) ? 'The health tracker needs its one-time Supabase setup (see the setup notes).' : 'Could not save: ' + error.message); }
 
-// AHA categories; when the two numbers fall in different categories, the higher one counts
-function bpCat(s, d) {
-  if (s > 180 || d > 120) return { k: 5, t: 'Very high' };
-  if (s >= 140 || d >= 90) return { k: 4, t: 'Stage 2' };
-  if (s >= 130 || d >= 80) return { k: 3, t: 'Stage 1' };
-  if (s >= 120) return { k: 2, t: 'Elevated' };
-  return { k: 1, t: 'Normal' };
-}
 const f1 = n => (Math.round(n * 10) / 10).toFixed(1);
 const sgn = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + f1(Math.abs(n));
 const shortDate = k => { const d = fromKey(k); return `${MO[d.getMonth()]} ${d.getDate()}` + (d.getFullYear() !== todayD().getFullYear() ? `, ${d.getFullYear()}` : ''); };
@@ -1489,15 +1481,9 @@ function renderHealth() {
   // blood pressure card
   const b = S.hb, lb = b[b.length - 1];
   if (lb) {
-    const c = bpCat(lb.sys, lb.dia);
     $('hbNow').textContent = `${lb.sys}/${lb.dia}`; $('hbWhen').textContent = timeLabel(lb.at);
-    $('hbCat').hidden = false; $('hbCat').textContent = c.t; $('hbCat').className = 'bpcat c' + c.k;
-    const wk = b.filter(v => v.at >= Date.now() - 7 * 864e5);
-    const bits = []; if (lb.pulse) bits.push(`pulse ${lb.pulse}`);
-    if (wk.length > 1) { const s = Math.round(wk.reduce((a, v) => a + v.sys, 0) / wk.length), d = Math.round(wk.reduce((a, v) => a + v.dia, 0) / wk.length); bits.push(`7-day average ${s}/${d} (${wk.length} readings, ${bpCat(s, d).t.toLowerCase()})`); }
-    $('hbSub').textContent = bits.join(' · ');
-    $('hbWarn').hidden = c.k !== 5 || Date.now() - lb.at > 864e5;
-  } else { $('hbNow').textContent = '--/--'; $('hbWhen').textContent = ''; $('hbCat').hidden = true; $('hbSub').textContent = 'Log a reading below. Pulse is optional.'; $('hbWarn').hidden = true; }
+    $('hbSub').textContent = lb.pulse ? `Pulse ${lb.pulse}` : '';
+  } else { $('hbNow').textContent = '--/--'; $('hbWhen').textContent = ''; $('hbSub').textContent = 'Log a reading below. Pulse is optional.'; }
   if (!$('hbAt').value) $('hbAt').value = localDT(new Date());
   // range chips
   $('hlRange').innerHTML = [[30, '30 days'], [90, '90 days'], [365, '1 year'], [0, 'All']].map(([n, t]) => `<button class="chip" type="button" data-r="${n}" aria-pressed="${HL.range === n}">${t}</button>`).join('');
@@ -1507,7 +1493,7 @@ function renderHealth() {
   const more = (n, k) => n > HL[k] ? `<button class="lnk hlmore" type="button" data-more="${k}">Show more</button>` : '';
   HL.wMax = HL.wMax || 14; HL.bMax = HL.bMax || 14;
   $('hwLog').innerHTML = wl.length ? `<table class="hltab"><thead><tr><th>Date</th><th>Weight</th><th>Change</th><th>7-day avg</th><th><span class="vh">Actions</span></th></tr></thead><tbody>${wl.slice(0, HL.wMax).map(v => { const i = w.indexOf(v), prev = w[i - 1]; return `<tr><td>${esc(shortDate(v.day))}</td><td><b>${f1(v.lbs)}</b></td><td class="${prev && v.lbs < prev.lbs ? 'down' : ''}">${prev ? sgn(v.lbs - prev.lbs) : ''}</td><td>${f1(avg[i])}</td><td class="act"><button class="lnk" type="button" data-hw-edit="${esc(v.id)}">Edit</button><button class="lnk" type="button" data-hw-del="${esc(v.id)}">Delete</button></td></tr>`; }).join('')}</tbody></table>${more(wl.length, 'wMax')}` : '<p class="note">No weigh-ins yet.</p>';
-  $('hbLog').innerHTML = bl.length ? `<table class="hltab"><thead><tr><th>When</th><th>Reading</th><th>Pulse</th><th>Category</th><th><span class="vh">Actions</span></th></tr></thead><tbody>${bl.slice(0, HL.bMax).map(v => { const c = bpCat(v.sys, v.dia); return `<tr><td>${esc(timeLabel(v.at))}</td><td><b>${v.sys}/${v.dia}</b></td><td>${v.pulse ?? ''}</td><td><span class="bpcat c${c.k}">${c.t}</span></td><td class="act"><button class="lnk" type="button" data-hb-edit="${esc(v.id)}">Edit</button><button class="lnk" type="button" data-hb-del="${esc(v.id)}">Delete</button></td></tr>`; }).join('')}</tbody></table>${more(bl.length, 'bMax')}` : '<p class="note">No readings yet.</p>';
+  $('hbLog').innerHTML = bl.length ? `<table class="hltab"><thead><tr><th>When</th><th>Reading</th><th>Pulse</th><th><span class="vh">Actions</span></th></tr></thead><tbody>${bl.slice(0, HL.bMax).map(v => { return `<tr><td>${esc(timeLabel(v.at))}</td><td><b>${v.sys}/${v.dia}</b></td><td>${v.pulse ?? ''}</td><td class="act"><button class="lnk" type="button" data-hb-edit="${esc(v.id)}">Edit</button><button class="lnk" type="button" data-hb-del="${esc(v.id)}">Delete</button></td></tr>`; }).join('')}</tbody></table>${more(bl.length, 'bMax')}` : '<p class="note">No readings yet.</p>';
 }
 
 /* charts: plain SVG, one y-axis each, crosshair tooltip */
@@ -1575,20 +1561,19 @@ function drawWeight() {
 }
 function drawBP() {
   const box = $('hcB'), from = hlFrom(), pts = S.hb.filter(v => v.at >= from);
-  $('hcbLeg').innerHTML = pts.length ? '<span><i class="lg line s1"></i>Systolic (top)</span><span><i class="lg line s2"></i>Diastolic (bottom)</span><span><i class="lg dash"></i>130/80, stage 1 starts</span>' : '';
+  $('hcbLeg').innerHTML = pts.length ? '<span><i class="lg line s1"></i>Systolic (top)</span><span><i class="lg line s2"></i>Diastolic (bottom)</span>' : '';
   if (pts.length < 2) { box.innerHTML = `<p class="note chartempty">${S.hb.length ? 'Not enough readings in this range for a chart yet.' : 'Your blood pressure trend will show here after a couple of readings.'}</p>`; return; }
-  let lo = Math.min(...pts.map(p => p.dia), 80), hi = Math.max(...pts.map(p => p.sys), 130);
+  let lo = Math.min(...pts.map(p => p.dia)), hi = Math.max(...pts.map(p => p.sys));
   lo = Math.floor((lo - 8) / 10) * 10; hi = Math.ceil((hi + 8) / 10) * 10;
   const f = chartFrame(box, pts.map(p => p.at), lo, hi, { r: 56 });
   let s = f.g;
-  for (const v of [130, 80]) s += `<line class="goalln" x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${f.Y(v)}" y2="${f.Y(v)}"/>`;
   const line = (k, cls) => `<path class="ln ${cls}" d="${pts.map((p, i) => (i ? 'L' : 'M') + f.X(p.at).toFixed(1) + ' ' + f.Y(p[k]).toFixed(1)).join('')}"/>` + (pts.length <= 60 ? pts.map(p => `<circle class="pt ${cls}f" cx="${f.X(p.at)}" cy="${f.Y(p[k])}" r="4"/>`).join('') : '');
   s += line('sys', 's1') + line('dia', 's2');
   const lp = pts[pts.length - 1];
   s += `<text class="lab strong" x="${f.X(lp.at) + 8}" y="${f.Y(lp.sys) + 4}">${lp.sys}</text><text class="lab strong" x="${f.X(lp.at) + 8}" y="${f.Y(lp.dia) + 4}">${lp.dia}</text>`;
   s += `<line class="cross" x1="0" x2="0" y1="${f.m.t}" y2="${f.H - f.m.b}"/><circle class="hd s1f" r="5"/><circle class="hd s2f" r="5"/>`;
   box.innerHTML = `<svg viewBox="0 0 ${f.W} ${f.H}" width="100%" height="${f.H}" tabindex="0" role="img" aria-label="Blood pressure chart, ${pts.length} readings, latest ${lp.sys} over ${lp.dia}. Use the arrow keys to read values. The blood pressure log below lists every reading.">${s}</svg><div class="tip" hidden></div>`;
-  hover(box, f, pts.map(p => ({ x: p.at, ys: [p.sys, p.dia] })), i => { const p = pts[i]; return [timeLabel(p.at), `${p.sys}/${p.dia} mmHg · ${bpCat(p.sys, p.dia).t}`, ...(p.pulse ? [`Pulse ${p.pulse}`] : [])]; });
+  hover(box, f, pts.map(p => ({ x: p.at, ys: [p.sys, p.dia] })), i => { const p = pts[i]; return [timeLabel(p.at), `${p.sys}/${p.dia} mmHg`, ...(p.pulse ? [`Pulse ${p.pulse}`] : [])]; });
 }
 
 /* entry and editing */
